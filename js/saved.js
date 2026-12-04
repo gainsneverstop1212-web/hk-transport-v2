@@ -1,5 +1,5 @@
 // 港住走 · 常用：智能主頁、常用地點、收藏路線、設定
-import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize} from './core.js';
+import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, places, savePlaces, favs, toggleFav, openSheet, closeSheet, attachPicker} from './ui.js';
 import {planTrip, toTrip, legChips, planTo} from './plan.js';
@@ -10,24 +10,26 @@ import {badLines, legLine, lineText} from './alerts.js';
 import {wxLine} from './wx.js';
 import {accountHtml, onAccountClick, mountGoogleBtn} from './account.js';
 
-let confirmCell = false, smart = null, smartAt = 0, smartBusy = false, favEta = new Map(), favAt = 0;
+let confirmCell = false, smart = null, smartAt = 0, smartBusy = false, favEta = new Map(), favAt = 0, favSort = store.get('favSort', 'near');
+const placeByKey = k => k === 'home' ? places.home : k === 'work' ? places.work : k?.startsWith('c') ? (places.custom || [])[+k.slice(1)] : null;
 export function initSaved(){
   $('v-saved').innerHTML = `<div class="wrap"><div id="smart"></div>
     <h2 class="sec">${L('常用地點', 'Places')}</h2><div id="plc" class="plc"></div>
-    <h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div id="favl"></div>
+    <div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div class="seg sm" id="favSortSeg" role="group" aria-label="${L('常用路線排序', 'Sort pinned routes')}"><button type="button" data-a="favSort" data-v="near" aria-pressed="${favSort === 'near'}">${L('最近你', 'Nearest')}</button><button type="button" data-a="favSort" data-v="recent" aria-pressed="${favSort !== 'near'}">${L('最近加入', 'Recent')}</button></div></div><div id="favl"></div>
     <h2 class="sec">${L('設定', 'Settings')}</h2><div id="acct"></div><div id="setl" class="setl"></div></div>`;
   $('v-saved').addEventListener('click', e => { if (!onAccountClick(e)) onClick(e); });
   const drawAcct = () => { $('acct').innerHTML = accountHtml(); mountGoogleBtn(); };
   drawAcct(); on('account', drawAcct);
   on('tab', t => { if (t === 'saved') mountGoogleBtn(); });
-  // 樓層：打完先儲（唔會一路打一路重畫令輸入框失焦）
+  // 樓層：打完先儲（支援屋企、學校／公司及自訂地點）
   $('v-saved').addEventListener('change', e => {
-    const k = e.target.dataset?.floor; if (!k || !places[k]) return;
-    const v = e.target.value.trim(); places[k].floor = v === '' ? null : Math.max(0, Math.min(120, Math.round(+v)));
-    if (v === '') delete places[k].lift;
+    const k = e.target.dataset?.floor, p = placeByKey(k); if (!p) return;
+    const v = e.target.value.trim(); p.floor = v === '' ? null : Math.max(0, Math.min(120, Math.round(+v)));
+    if (v === '') delete p.lift;
     savePlaces(); toast(L('已儲存樓層', 'Floor saved'));
   });
   on('tab', t => { if (t === 'saved') draw(true); });
+  on('here', () => { if (!$('v-saved').hidden && favSort === 'near' && favs.size) drawFavs(); });
   on('places', () => { smartAt = 0; draw(true); });
   on('favs', () => { favAt = 0; if (!$('v-saved').hidden) draw(true); });
   // 天氣或者路線出事：重新計（步行時間、避開受影響路線）
@@ -94,7 +96,7 @@ const IOS_UA = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform
 const walkUrl = (a, b) => IOS_UA ? `https://maps.apple.com/?saddr=${a.lat},${a.lng}&daddr=${b.lat},${b.lng}&dirflg=w` : `https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=walking`;
 function drawPlaces(){
   const row = (k, lab, p) => `<div class="plc-r"><span class="plc-i">${k === 'home' ? '⌂' : k === 'work' ? '▤' : '★'}</span><span class="plc-t"><b>${esc(lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>
-    ${p ? `<button class="btn-d sm" data-a="go" data-k="${k}" type="button">${L('去呢度', 'Go')}</button>` : ''}<button class="btn-d sm" data-a="set" data-k="${k}" type="button">${p ? L('更改', 'Change') : L('設定', 'Set')}</button></div>`;
+    ${p ? `<button class="btn-d sm" data-a="go" data-k="${k}" type="button">${L('去呢度', 'Go')}</button>` : ''}<button class="btn-d sm" data-a="set" data-k="${k}" type="button">${p ? L('更改', 'Change') : L('設定', 'Set')}</button>${p ? `<button class="btn-d sm plc-del" data-a="delPlace" data-k="${k}" type="button" aria-label="${esc(L('刪除 ', 'Remove ') + lab)}">✕</button>` : ''}</div>`;
   $('plc').innerHTML = row('home', L('屋企', 'Home'), places.home) + row('work', L('學校／公司', 'School / Work'), places.work)
     + (places.custom || []).map((c, i) => row('c' + i, c.label, c)).join('')
     + `<button class="btn-d sm addp" data-a="add" type="button">＋ ${L('加地點', 'Add place')}</button>`;
@@ -103,7 +105,7 @@ function drawPlaces(){
 function doorRow(){
   const auto = S.set.doorMode !== 'manual';
   const fl = (k, lab) => {
-    const p = places[k]; if (!p) return '';
+    const p = placeByKey(k); if (!p) return '';
     const has = p.floor != null && p.floor !== '', lift = p.lift ?? (has ? +p.floor > 6 : null);
     const est = has ? liftTime(p.floor, p.lift, false) : null, estPk = has ? liftTime(p.floor, p.lift, true) : null;
     return `<div class="door-r"><b>${esc(lab)}</b>
@@ -111,11 +113,13 @@ function doorRow(){
       <div class="seg sm">${[[true, '有𨋢', 'Lift'], [false, '冇𨋢', 'Stairs']].map(([v, zh, en]) => `<button type="button" data-a="lift" data-k="${k}" data-v="${v}" aria-pressed="${lift === v}" ${has ? '' : 'disabled'}>${L(zh, en)}</button>`).join('')}</div>
       <small class="door-e">${has ? (est.min === estPk.min ? L(`約 ${est.min} 分鐘`, `~${est.min} min`) : L(`平時 ${est.min} 分鐘 · 朝早繁忙 ${estPk.min} 分鐘`, `${est.min} min · rush ${estPk.min} min`)) : L('填樓層就計得準啲', 'Add your floor for accuracy')}</small></div>`;
   };
+  const customFl = (places.custom || []).map((c, i) => fl('c' + i, c.label)).join('');
+  const anyPlace = !!(places.home || places.work || (places.custom && places.custom.length));
   return `<div class="set-r door"><span>${L('出門預留：落樓＋等𨋢', 'Getting out: stairs + lift')}<small class="set-s">${auto
-      ? L('自動：村屋、低矮樓宇 1 分鐘；高樓地區 3 分鐘，平日朝早繁忙時間 4 分鐘。屋企、公司填咗樓層就按樓層同有冇𨋢計。由車站出發唔計。', 'Auto: 1 min for low-rise, 3 min in high-rise areas (4 at weekday rush hour). Add your floor below for an exact estimate.')
+      ? L('自動：村屋、低矮樓宇 1 分鐘；高樓地區 3 分鐘，平日朝早繁忙時間 4 分鐘。常用地點填咗樓層就按樓層同有冇𨋢計。由車站出發唔計。', 'Auto: 1 min for low-rise, 3 min in high-rise areas (4 at weekday rush hour). Add floors for your saved places below.')
       : L('每次出門都加呢個固定時間（由車站出發除外）。', 'Always add this fixed time (except from a stop).')}</small></span>
     <div class="seg">${[['auto', '自動', 'Auto'], ['manual', '手動', 'Fixed']].map(([v, zh, en]) => `<button type="button" data-a="doorMode" data-v="${v}" aria-pressed="${(S.set.doorMode || 'auto') === v}">${L(zh, en)}</button>`).join('')}</div>
-    ${auto ? (places.home || places.work ? fl('home', L('屋企', 'Home')) + fl('work', L('學校／公司', 'School / Work')) : `<p class="door-n">${L('喺上面設定屋企同學校／公司，就可以填樓層。', 'Set Home and School / Work above to add floors.')}</p>`)
+    ${auto ? (anyPlace ? fl('home', L('屋企', 'Home')) + fl('work', L('學校／公司', 'School / Work')) + customFl : `<p class="door-n">${L('喺上面設定常用地點，就可以填樓層。', 'Set saved places above to add floors.')}</p>`)
       : `<div class="seg">${[0, 2, 3, 5, 8].map(v => `<button type="button" data-a="door" data-v="${v}" aria-pressed="${(S.set.door ?? 3) === v}">${v ? v + L(' 分', ' min') : L('唔使', 'None')}</button>`).join('')}</div>`}
     ${auto && isLiftPeak() ? `<small class="door-n">${L('而家係平日朝早繁忙時間，等𨋢會計多啲。', 'It’s weekday rush hour now — lift waits are longer.')}</small>` : ''}</div>`;
 }
@@ -124,13 +128,15 @@ function drawSettings(){
   const ae = document.activeElement;
   if (ae && ae.tagName === 'INPUT' && $('setl')?.contains(ae)) return;
   const sp = [[60, '慢', 'Slow'], [75, '正常', 'Normal'], [90, '快', 'Fast']];
+  const ft = [['adult', '成人', 'Adult'], ['student', '學生', 'Student'], ['elderly', '$2 長者', '$2 JoyYou']];
   $('setl').innerHTML = `
     <div class="set-r"><span>${L('語言', 'Language')}</span><div class="seg">${[['zh', '中文'], ['en', 'English']].map(([k, t]) => `<button type="button" data-a="lang" data-v="${k}" aria-pressed="${S.set.lang === k}">${t}</button>`).join('')}</div></div>
+    <div class="set-r"><span>${L('車費類別', 'Fare type')}<small class="set-s">${L('影響路線車費同「最平」排序（學生＝港鐵約半價；$2＝長者／樂悠咭優惠）', 'Applies to route fares & Cheapest sort (Student = ~50% off MTR; $2 = JoyYou)')}</small></span><div class="seg">${ft.map(([v, zh, en]) => `<button type="button" data-a="fareType" data-v="${v}" aria-pressed="${(S.set.fareType || 'adult') === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('字體大小', 'Text size')}<small class="set-s">${L('長者或者睇唔清可以揀大字', 'Larger text for easier reading')}</small></span><div class="seg">${[['normal', '標準', 'Normal'], ['large', '大', 'Large'], ['xl', '特大', 'X-Large']].map(([v, zh, en]) => `<button type="button" data-a="text" data-v="${v}" aria-pressed="${S.set.text === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('步速（計出門時間用）', 'Walking pace')}</span><div class="seg">${sp.map(([v, zh, en]) => `<button type="button" data-a="walk" data-v="${v}" aria-pressed="${S.set.walk === v}">${L(zh, en)}</button>`).join('')}</div></div>
     ${doorRow()}
     <div class="set-r"><span>${L('出門同落車通知', 'Leave & alight alerts')}</span><button class="btn-d sm" data-a="notif" type="button">${'Notification' in window ? (Notification.permission === 'granted' ? L('已開啟', 'On') : L('開啟', 'Turn on')) : L('唔支援', 'Unsupported')}</button></div>
-    <div class="set-r"><span>${L('自動學識通勤習慣', 'Learn my commute')}<small class="set-s">${L('用出門倒數 3 日或以上，就會喺平時出門前自動出建議。紀錄只存喺呢部機。', 'After 3+ days of countdowns, suggests your usual trip automatically. Stored on this device only.')}</small>${learned().map(g => `<small class="set-s habit-l">· ${esc(describe(g))}</small>`).join('')}</span><div class="sh-inline"><div class="seg">${[['on', '開', 'On'], ['off', '關', 'Off']].map(([v, zh, en]) => `<button type="button" data-a="learn" data-v="${v}" aria-pressed="${S.set.learn === v}">${L(zh, en)}</button>`).join('')}</div><button class="btn-d sm" data-a="forget" type="button">${L('清除紀錄', 'Clear')}</button></div></div>
+    <div class="set-r"><span>${L('自動學識通勤習慣', 'Learn my commute')}<small class="set-s">${L('用出門倒數 3 日或以上，就會喺平時出門前自動出建議。未登入時只存喺呢部機；登入後會隨帳戶同步。', 'After 3+ days of countdowns, suggests your usual trip automatically. Stored locally when signed out; syncs with your account when signed in.')}</small>${learned().map(g => `<small class="set-s habit-l">· ${esc(describe(g))}</small>`).join('')}</span><div class="sh-inline"><div class="seg">${[['on', '開', 'On'], ['off', '關', 'Off']].map(([v, zh, en]) => `<button type="button" data-a="learn" data-v="${v}" aria-pressed="${S.set.learn === v}">${L(zh, en)}</button>`).join('')}</div><button class="btn-d sm" data-a="forget" type="button">${L('清除紀錄', 'Clear')}</button></div></div>
     <div class="set-r"><span>${L('螢幕常亮（出門倒數時）', 'Keep screen on (countdown)')}<small class="set-s">${L('等車同搭車先開，電量低過 20% 自動停', 'Only while waiting or riding; pauses under 20% battery')}</small></span><div class="seg">${[['auto', '自動', 'Auto'], ['off', '關', 'Off']].map(([v, zh, en]) => `<button type="button" data-a="awake" data-v="${v}" aria-pressed="${S.set.awake === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('自動更新路線資料（約 8 MB）', 'Auto-update route data (~8 MB)')}<small class="set-s">${L('上次更新：', 'Last updated: ')}${store.get('dbTime', 0) ? new Date(store.get('dbTime', 0)).toLocaleDateString('zh-HK', {timeZone: 'Asia/Hong_Kong'}) + ' ' + hhmm(store.get('dbTime', 0)) : '—'}${S.set.data === 'wifi' && !('connection' in navigator) ? L(' · 呢部機分唔到 Wi-Fi，會照常更新', ' · this device can’t tell Wi-Fi apart') : ''}</small></span><div class="seg">${[['auto', '每日', 'Daily'], ['wifi', '只限 Wi-Fi', 'Wi-Fi only'], ['manual', '手動', 'Manual']].map(([v, zh, en]) => `<button type="button" data-a="data" data-v="${v}" aria-pressed="${S.set.data === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('App 版本', 'App version')}<small class="set-s">${L(`而家用緊第 ${APP_VER} 版`, `You’re on v${APP_VER}`)}</small></span><button class="btn-d sm" data-a="ver" type="button">${L('檢查更新', 'Check for update')}</button></div>
@@ -149,8 +155,36 @@ function reverseOf(d){
   }
   return best;
 }
+function favStopId(d){ return d.kind === 'mtr' ? d.sta : d.stop; }
+function favDist(d){
+  if (!S.here) return Infinity;
+  const p = stopLoc(favStopId(d));
+  return p ? dist(S.here, p) : Infinity;
+}
+function findFavRouteKey(d){
+  if (d.kind === 'bus') return d.key;
+  const sid = favStopId(d);
+  for (const e of S.IDX.get(sid) || []) {
+    const r = S.DB.routeList[e.key], st = r?.stops?.[e.co] || [];
+    if (e.seq >= st.length - 1) continue;
+    if (d.kind === 'mtr' && e.co === 'mtr' && r.route === d.line) {
+      if (d.dest) { if (st.slice(e.seq + 1).includes(d.dest)) return e.key; continue; }
+      if (d.dir && !(r.bound?.mtr || '').startsWith(d.dir === 'UP' ? 'U' : 'D')) continue;
+      return e.key;
+    }
+    if (d.kind === 'lrt' && e.co === 'lightRail' && r.route.replace('*', '') === String(d.route).replace('*', '')) {
+      if (!d.dest || r.dest?.zh === d.dest.zh) return e.key;
+    }
+  }
+  return null;
+}
+const fmtDist = m => !isFinite(m) ? '' : m < 1000 ? `${Math.round(m)}${L(' 米', ' m')}` : `${(m / 1000).toFixed(1)} km`;
 async function drawFavs(){
-  const el = $('favl');
+  const el = $('favl'), seg = $('favSortSeg');
+  if (seg) {
+    seg.hidden = favs.size < 2;
+    for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.v === favSort));
+  }
   if (!favs.size) { el.innerHTML = `<p class="hint">${L('喺「附近」或者路線頁撳 ☆，常用路線就會喺度出現，唔使喺附近都睇到到站時間。', 'Tap ☆ on Nearby or a route page to pin it here.')}</p>`; return; }
   if (Date.now() - favAt > 25000) {
     favAt = Date.now();
@@ -163,11 +197,15 @@ async function drawFavs(){
       } catch {}
     }));
   }
-  el.innerHTML = [...favs].filter(([, d]) => d && typeof d === 'object').sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).map(([id, d]) => {
+  const entries = [...favs].filter(([, d]) => d && typeof d === 'object');
+  if (favSort === 'near' && S.here) entries.sort((a, b) => favDist(a[1]) - favDist(b[1]) || (b[1].at || 0) - (a[1].at || 0));
+  else entries.sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  el.innerHTML = entries.map(([id, d]) => {
     const r = d.kind === 'bus' ? S.DB.routeList[d.key] : null;
     const tiles = d.kind === 'mtr' ? lineTiles(d.line) : d.kind === 'lrt' ? lrtTiles(d.route) : tilesFor(r);
     const title = d.kind === 'mtr' ? L('往 ', 'To ') + stopName(d.dest) : L('往 ', 'To ') + nm(d.kind === 'lrt' ? d.dest : r?.dest);
-    const sub = d.kind === 'mtr' ? lineName(d.line) + ' · ' + stopName(d.sta) : stopName(d.kind === 'lrt' ? d.stop : d.stop);
+    const dm = fmtDist(favDist(d));
+    const sub = (d.kind === 'mtr' ? lineName(d.line) + ' · ' + stopName(d.sta) : stopName(d.stop)) + (dm ? ' · ' + dm : '');
     const l = (favEta.get(id) || []).filter(e => mins(e.t) >= 0);
     const rev = d.kind === 'bus' && reverseOf(d) ? `<button class="rev" type="button" data-a="rev" data-fid="${esc(id)}" aria-label="${L('睇回程', 'Return trip')}">⇄ ${L('回程', 'Return')}</button>` : '';
     return `<div class="row fav-row" data-fid="${esc(id)}" role="button" tabindex="0">${tiles}<div class="dst"><b>${esc(title)}</b><small>${esc(sub)}</small>${rev}</div>
@@ -187,11 +225,25 @@ function onClick(e){
   const b = e.target.closest('[data-a],[data-unfav],[data-fid]'); if (!b) return;
   if (b.dataset.unfav) { e.stopPropagation(); toggleFav(b.dataset.unfav); return; }
   if (b.dataset.a === 'rev') { e.stopPropagation(); const d = favs.get(b.dataset.fid), x = d && reverseOf(d); if (x) openRoute(x.key, x.stop); else toast(L('搵唔到回程方向', 'No return direction found')); return; }
-  if (b.dataset.fid && !b.dataset.a) { const d = favs.get(b.dataset.fid); if (d?.kind === 'bus') openRoute(d.key, d.stop); return; }
+  if (b.dataset.fid && !b.dataset.a) {
+    const d = favs.get(b.dataset.fid);
+    const rk = d && findFavRouteKey(d);
+    if (rk) openRoute(rk, favStopId(d));
+    else toast(L('搵唔到呢條路線資料', 'Route details unavailable'));
+    return;
+  }
   const a = b.dataset.a, k = b.dataset.k;
-  const get = k => k === 'home' ? places.home : k === 'work' ? places.work : places.custom[+k.slice(1)];
+  const get = placeByKey;
   if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => { const v = {lat: p.lat, lng: p.lng, label: p.label}; if (k === 'home') places.home = v; else if (k === 'work') places.work = v; else places.custom[+k.slice(1)] = v; savePlaces(); });
+  else if (a === 'delPlace') {
+    if (k === 'home') places.home = null;
+    else if (k === 'work') places.work = null;
+    else if (k?.startsWith('c')) places.custom.splice(+k.slice(1), 1);
+    savePlaces(); toast(L('已刪除地點', 'Place removed'));
+  }
   else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), p => { places.custom = [...(places.custom || []), {lat: p.lat, lng: p.lng, label: p.label}]; savePlaces(); });
+  else if (a === 'favSort') { favSort = b.dataset.v; store.set('favSort', favSort, true); drawFavs(); }
+  else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); smartAt = 0; drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
   else if (a === 'go') { const p = get(k); if (p) planTo({...p}); }
   else if (a === 'smartGo' && smart?.o) startTrip({...toTrip(smart.o, smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
   else if (a === 'smartMore' && smart) planTo({...smart.t}, smart.from);
@@ -201,7 +253,7 @@ function onClick(e){
   else if (a === 'clear') { clearData().then(() => location.reload()); }
   else if (a === 'ver') { import('./app.js').then(m => m.checkUpdate(true)); }
   else if (a === 'doorMode') { S.set.doorMode = b.dataset.v; saveSettings(); smartAt = 0; drawSettings(); }
-  else if (a === 'lift') { const p = places[k]; if (p) { p.lift = b.dataset.v === 'true'; savePlaces(); } }
+  else if (a === 'lift') { const p = placeByKey(k); if (p) { p.lift = b.dataset.v === 'true'; savePlaces(); } }
   else if (a === 'door') { S.set.door = +b.dataset.v; saveSettings(); smartAt = 0; drawSettings(); toast(L('已更新出門預留時間', 'Updated')); }
   else if (a === 'learn') { S.set.learn = b.dataset.v; saveSettings(); scheduleHabitNotifs(); smartAt = 0; draw(true); }
   else if (a === 'forget') { clearHabits(); scheduleHabitNotifs(); smartAt = 0; draw(true); toast(L('已清除通勤紀錄', 'Commute history cleared')); }

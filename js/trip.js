@@ -2,7 +2,7 @@
 import {S, $, esc, store, L, nm, hhmm, mins, now, flaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait,
   speak, notify, toast, icon, saveSettings} from './core.js';
 import {cycle, etaFor} from './eta.js';
-import {openSheet, closeSheet, addLayer, back} from './ui.js';
+import {openSheet, closeSheet, addLayer, back, on, gpsOn} from './ui.js';
 import {planTrip, toTrip, legChips} from './plan.js';
 import {logTrip} from './habit.js';
 import {wxLine} from './wx.js';
@@ -14,6 +14,8 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 navigator.getBattery?.().then(b => { const f = () => { lowBatt = b.level < 0.2 && !b.charging; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
 
 export function initTrip(){
+  // 共用 ui.js 嘅主 GPS 訊號，唔會開兩條 watchPosition 白白耗電
+  on('fix', p => { if (trip) pos = p; });
   const saved = store.get('trip', null);
   if (saved && now() - saved.startedAt < 3 * 3600e3 && saved.stage !== 'done') { trip = saved; start(false); }
   // 返嚟 app：即刻重新計，錯過咗嘅提示會即時補發（paint 會檢查邊個提示未響過）
@@ -75,8 +77,10 @@ function wakeFor(stage, rem){
 }
 function release(){ try { wake?.release(); } catch {} wake = null; }
 function watchGps(){
-  if (gpsW != null || !('geolocation' in navigator)) return;
-  gpsW = navigator.geolocation.watchPosition(p => { const a = p.coords.accuracy; if (pos && a > 150 && a > pos.acc * 2 && Date.now() - pos.at < 60000) return; pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: a, at: Date.now()}; }, () => {}, {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
+  if (S.gpsFix) pos = S.gpsFix;
+  // 如果主 GPS 已經開緊追蹤，直接共用佢嘅訊號，唔再開第二條 watchPosition
+  if (gpsOn() || gpsW != null || !('geolocation' in navigator)) return;
+  gpsW = navigator.geolocation.watchPosition(p => { const a = p.coords.accuracy; if (pos && a > 150 && a > pos.acc * 2 && Date.now() - pos.at < 60000) return; pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: a, at: Date.now()}; }, () => {}, {enableHighAccuracy: true, maximumAge: 5000, timeout: 25000});
 }
 
 async function load(){
@@ -117,8 +121,8 @@ function cancelNative(){ nativeSig = ''; try { LN()?.cancel({notifications: NIDS
 // 第一程步行時間 + 用家自訂預留（天橋、紅綠燈、等電梯）：直線距離計唔到呢啲
 // 開始倒數之後天氣變咗（例如轉咗黃雨）：按比例調整第一程步行時間
 const wxAdj = m => Math.ceil(m * (S.wx?.factor || 1) / (trip.wxF || 1));
-// 第一程 = 落樓等𨋢（唔受天氣影響）+ 行路（天氣調整）+ 自訂預留
-const walkOf = i => i === 0 ? (trip.door || 0) + wxAdj(trip.walk0 - (trip.door || 0)) + (trip.buf || 0) : (trip.legs[i].walk || 0);
+// 第一程 = 落樓等𨋢（唔受天氣影響）+ 行路（天氣調整）+ 自訂預留；轉車程計埋港鐵站內轉綫步行時間（xferMin）
+const walkOf = i => i === 0 ? (trip.door || 0) + wxAdj(trip.walk0 - (trip.door || 0)) + (trip.buf || 0) : (trip.legs[i].walk || 0) + (trip.legs[i].xferMin || 0);
 const BUFS = [0, 3, 5];
 function chain(){
   // 由目前狀態推算每程嘅上車、落車時間
@@ -160,11 +164,23 @@ const tiles = l => tilesFor(S.DB.routeList[l.key]);
 const Y = t => `<em>${hhmm(t)}</em>`;
 
 function stopsLeft(l){
-  if (!pos || l.aseq == null) return null;
-  const st = S.DB.routeList[l.key].stops[l.co];
-  let bi = l.bseq, bd = Infinity;
-  for (let k = l.bseq; k <= l.aseq; k++) { const p = stopLoc(st[k]); if (!p) continue; const d = dist(pos, p); if (d < bd) { bd = d; bi = k; } }
-  return {left: l.aseq - bi, dAlight: dist(pos, stopLoc(l.alight))};
+  const curPos = pos || S.gpsFix;
+  if (!curPos || l.aseq == null) return null;
+  const st = S.DB.routeList[l.key]?.stops[l.co];
+  if (!st) return null;
+  // 單調遞增追蹤站序：只喺目前進度起計前 5 個站內搵最近站（並且真係行近到 350 米內先推進），避免循環線／兜路誤判早報落車
+  trip.maxIdx = trip.maxIdx || {};
+  let cur = Math.max(l.bseq, trip.maxIdx[trip.li] ?? l.bseq);
+  const end = Math.min(l.aseq, cur + 5);
+  let bi = cur, bd = Infinity;
+  for (let k = cur; k <= end; k++) {
+    const p = stopLoc(st[k]); if (!p) continue;
+    const d = dist(curPos, p);
+    if (d < bd) { bd = d; bi = k; }
+  }
+  if (bi > cur && bd < 350) { cur = bi; trip.maxIdx[trip.li] = cur; }
+  const ap = stopLoc(l.alight);
+  return {left: Math.max(0, l.aseq - cur), dAlight: ap ? dist(curPos, ap) : Infinity};
 }
 
 /* ---------- 畫面 ---------- */
@@ -291,7 +307,7 @@ function progress(c){
   const parts = [], i = trip.li, st = trip.stage;
   parts.push(`<span class="pg-s ${i === 0 && st === 'prep' ? 'now' : 'done'}">${icon.walk}<small>${trip.walk0}′</small></span>`);
   trip.legs.forEach((l, k) => {
-    if (k > 0) parts.push(`<span class="pg-s ${k === i && st === 'go' ? 'now' : k < i || (k === i && st === 'ride') ? 'done' : ''}">${icon.walk}<small>${l.walk || 0}′</small></span>`);
+    if (k > 0) parts.push(`<span class="pg-s ${k === i && st === 'go' ? 'now' : k < i || (k === i && st === 'ride') ? 'done' : ''}">${icon.walk}<small>${(l.walk || 0) + (l.xferMin || 0)}′</small></span>`);
     parts.push(`<span class="pg-s ${k === i && (st === 'go' || st === 'ride') ? 'now' : k < i || st === 'done' ? 'done' : ''}">${tiles(l)}<small>${c.legs[k] ? hhmm(c.legs[k].boardT) : ''}</small></span>`);
   });
   parts.push(`<span class="pg-s ${st === 'done' ? 'now' : ''}">${icon.pin}<small>${trip.to ? hhmm(c.arriveT) : ''}</small></span>`);

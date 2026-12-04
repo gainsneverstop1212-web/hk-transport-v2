@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 38;
+export const APP_VER = 39;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -24,7 +24,7 @@ export const store = {
 export const S = {
   DB: null, IDX: new Map(), GRID: new Map(), NUMS: new Map(),
   here: null,
-  set: Object.assign({lang: 'zh', walk: 75, radius: 'auto', data: 'auto', awake: 'auto', text: 'normal', learn: 'on', door: 3, doorMode: 'auto'}, store.get('settings', {})),
+  set: Object.assign({lang: 'zh', walk: 75, radius: 'auto', data: 'auto', awake: 'auto', text: 'normal', learn: 'on', door: 3, doorMode: 'auto', fareType: 'adult'}, store.get('settings', {})),
   online: true, lastOk: 0, skew: store.get('skew', 0), wx: null
 };
 // 用伺服器時間校正手機時鐘（手機時間唔準都唔會倒數錯）；上次校正值會記低，開 app 第一秒已經準
@@ -378,12 +378,31 @@ export function nextDepAfter(r, co, seq, t){
 }
 export const isMtrStation = id => (S.IDX.get(id) || []).some(e => e.co === 'mtr');
 export const fareAt = (r, seq) => { const f = r.fares?.[seq]; return f != null && f !== '' ? +f : null; };
-// 一程車嘅八達通成人車費：港鐵、輕鐵按上落車站計，巴士小巴按上車站分段收費
+// 按車費類別調整（成人 / 學生港鐵半價 / 長者及合資格殘疾人士 $2 優惠；機場快綫及 A/NA 機場巴除外）
+export function adjustFare(f, co, route){
+  if (f == null) return null;
+  const ft = S.set.fareType || 'adult';
+  if (ft === 'adult') return f;
+  const rn = String(route || '').toUpperCase();
+  if (ft === 'student') {
+    if (co === 'mtr' && rn !== 'AEL' && f <= 26) return Math.max(2, Math.round(f * 5) / 10);
+    return f;
+  }
+  if (ft === 'elderly') {
+    if (co === 'mtr' && rn === 'AEL') return f;
+    if (/^(?:A|NA)\d/.test(rn)) return f;
+    return Math.min(f, 2);
+  }
+  return f;
+}
+// 一程車嘅八達通車費：港鐵、輕鐵按上落車站計，巴士小巴按上車站分段收費，再按車費類別調整
 export function legFare(r, co, bseq, aseq){
   const st = r.stops[co] || [];
-  if (co === 'mtr') return aseq == null ? null : mtrFare(st[bseq], st[aseq]);
-  if (co === 'lightRail') return aseq == null ? null : lrtFare(st[bseq], st[aseq]);
-  return fareAt(r, bseq);
+  let raw = null;
+  if (co === 'mtr') raw = aseq == null ? null : mtrFare(st[bseq], st[aseq]);
+  else if (co === 'lightRail') raw = aseq == null ? null : lrtFare(st[bseq], st[aseq]);
+  else raw = fareAt(r, bseq);
+  return adjustFare(raw, co, r.route);
 }
 export {mtrFare, lrtFare};
 export const money = v => v == null ? '' : '$' + (Math.round(v * 10) / 10).toFixed(1);

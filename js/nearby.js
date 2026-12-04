@@ -10,7 +10,8 @@ import {startTrip} from './trip.js';
 const RADII = ['auto', 30, 100, 300, 500];
 let maxGroups = 14;
 const PRESETS = [['HUH', '紅磡', 'Hung Hom'], ['MOK', '旺角', 'Mong Kok'], ['CEN', '中環', 'Central'], ['CAB', '銅鑼灣', 'Causeway Bay'], ['SHT', '沙田', 'Sha Tin'], ['TUM', '屯門', 'Tuen Mun'], ['TUC', '東涌', 'Tung Chung']];
-let hiddenN = 0, lastView = '', groups = [], effR = 30, note = '', lastFetch = 0, cyc = 0, mode = store.get('nearMode', 'list'), map = null, rowsById = new Map(), panned = false, viewAt = null, viewR = null;
+const NEAR_MODES = [['all', '全部', 'All'], ['mtr', '港鐵', 'MTR'], ['bus', '巴士', 'Bus'], ['gmb', '小巴', 'Minibus'], ['lrt', '輕鐵', 'Light Rail'], ['ferry', '渡輪', 'Ferry']];
+let hiddenN = 0, lastView = '', groups = [], effR = 30, note = '', lastFetch = 0, cyc = 0, mode = store.get('nearMode', 'list'), map = null, rowsById = new Map(), panned = false, viewAt = null, viewR = null, filtMode = 'all', filtQ = '';
 
 export function initNearby(){
   const v = $('v-near');
@@ -28,7 +29,7 @@ export function initNearby(){
     </div>
     <div class="chips" id="chips"></div>
   </div></section>
-  <div class="wrap"><div id="nstatus"></div><div id="nmap" class="bigmap" hidden></div><div id="board" class="board"></div></div>`;
+  <div class="wrap"><div id="nstatus"></div><div id="nfilt" class="nfilt" hidden><div class="chips" id="nfChips"></div><div class="nf-q"><input id="nfq" type="search" autocomplete="off" placeholder="${L('篩路線／目的地…', 'Filter route / dest…')}" aria-label="${L('篩選附近路線', 'Filter nearby routes')}"></div></div><div id="nmap" class="bigmap" hidden></div><div id="board" class="board"></div></div>`;
 
   $('gpsBtn').onclick = () => startGps(true);
   attachPicker($('nq'), $('nres'), p => { stopGps(); setHere({...p, mode: 'manual'}); }, {places: true, saved: true});
@@ -42,7 +43,13 @@ export function initNearby(){
     else { $('nq').focus(); }
   });
   $('modeSeg').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; mode = b.dataset.m; store.set('nearMode', mode); paintCtrl(); render(); };
-  $('board').addEventListener('click', e => { if (e.target.closest('#moreStops')) { maxGroups += 14; makeGroups(); return; } onBoardClick(e); });
+  $('nfChips').onclick = e => { const b = e.target.closest('[data-nf]'); if (!b) return; filtMode = b.dataset.nf; render(); };
+  $('nfq').oninput = e => { filtQ = e.target.value.trim().toLowerCase(); render(); };
+  $('board').addEventListener('click', e => {
+    if (e.target.closest('#moreStops')) { maxGroups += 14; makeGroups(); return; }
+    if (e.target.closest('#clrNearFilt')) { filtMode = 'all'; filtQ = ''; $('nfq').value = ''; render(); return; }
+    onBoardClick(e);
+  });
   $('board').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-row]')) { e.preventDefault(); onBoardClick(e); } });
   paintCtrl();
 
@@ -221,8 +228,47 @@ function rowHtml(g, row){
     ${rt}<div class="dst"><b>${L('往', 'To')} ${destHtml(dest)}</b><small>${sub}</small>${advice(row, g.walk)}</div>
     <div class="eta">${etaCell(row, 'e' + fid)}</div>${starBtn(fid, label + ' ' + dest)}</div>`;
 }
+function rowMode(r){
+  if (r.kind === 'mtr') return 'mtr';
+  if (r.kind === 'lrt') return 'lrt';
+  if (r.cos?.has('gmb') || r.co === 'gmb') return 'gmb';
+  if (FERRY.has(r.co)) return 'ferry';
+  return 'bus';
+}
+function matchNear(r){
+  if (filtMode !== 'all' && rowMode(r) !== filtMode) return false;
+  if (!filtQ) return true;
+  const rtTxt = r.kind === 'mtr' ? `${r.line} ${lineName(r.line)}` : String(r.route || '');
+  const destTxt = r.kind === 'mtr' ? (r.dest ? stopName(r.dest) : '') : `${r.dest?.zh || ''} ${r.dest?.en || ''}`;
+  return `${rtTxt} ${destTxt}`.toLowerCase().includes(filtQ);
+}
+function paintNearFilter(){
+  const box = $('nfilt'); if (!box) return;
+  const show = !!S.here && mode === 'list' && groups.length > 0;
+  box.hidden = !show;
+  if (!show) return;
+  const avail = new Set(['all']);
+  for (const g of groups) {
+    for (const c of g.cos) {
+      if (c === 'mtr') avail.add('mtr');
+      else if (c === 'lightRail') avail.add('lrt');
+      else if (c === 'gmb') avail.add('gmb');
+      else if (FERRY.has(c)) avail.add('ferry');
+      else avail.add('bus');
+    }
+  }
+  if (!avail.has(filtMode)) filtMode = 'all';
+  $('nfChips').innerHTML = NEAR_MODES.filter(([k]) => avail.has(k)).map(([k, zh, en]) => `<button class="chip sm" type="button" data-nf="${k}" aria-pressed="${filtMode === k}">${L(zh, en)}</button>`).join('');
+}
 function groupHtml(g, i){
-  const all = [...g.rows.values(), ...g.dyn];
+  const rawAll = [...g.rows.values(), ...g.dyn];
+  const filtering = filtMode !== 'all' || !!filtQ;
+  const all = filtering ? rawAll.filter(matchNear) : rawAll;
+  if (filtering && g.loaded && !all.length) return '';
+  if (filtering && !g.loaded && filtMode !== 'all') {
+    const hasMode = [...g.cos].some(c => (filtMode === 'mtr' && c === 'mtr') || (filtMode === 'lrt' && c === 'lightRail') || (filtMode === 'gmb' && c === 'gmb') || (filtMode === 'ferry' && FERRY.has(c)) || (filtMode === 'bus' && !['mtr', 'lightRail', 'gmb'].includes(c) && !FERRY.has(c)));
+    if (!hasMode) return '';
+  }
   const has = r => live(r).length > 0;
   const fid = r => r.kind === 'bus' ? r.key + '@' + r.srcs[0].stop : r.key;
   const next = r => live(r)[0]?.t ?? Infinity;
@@ -246,6 +292,7 @@ export function render(){
   if (!st) return;
   if (!S.here) {
     st.innerHTML = '';
+    if ($('nfilt')) $('nfilt').hidden = true;
     bd.innerHTML = `<div class="hero"><div class="bigflap" aria-hidden="true">${flaps(L('揀地點', 'PICK'))}</div><h1>${L('附近有咩車，幾耐到？', 'What’s nearby, and when?')}</h1><p>${L('撳「定位」用你而家嘅位置，或者搜尋車站、地方，或者揀一個常用地點。', 'Tap Locate, search a stop or place, or pick a preset.')}</p></div>`;
     return;
   }
@@ -259,11 +306,16 @@ export function render(){
   if (S.here.mode === 'gps' && S.here.acc > 50) h += `<div class="notice gpsn"><p>${L(`定位誤差 ±${Math.round(S.here.acc)} 米，車站可能唔準`, `Accuracy ±${Math.round(S.here.acc)} m — stops may be off`)}${S.here.acc > 800 ? `<br><small>${L('誤差咁大，多數係手機冇開「精確位置」：iPhone 去 設定 → 私隱與保安 → 定位服務 → Safari 網站 → 開「精確位置」；Android 去 設定 → 位置 → 開「Google 定位準確度」。', 'This usually means Precise Location is off: iPhone Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.')}</small>` : ''}</p><div><button class="btn-d sm" data-fix="map" type="button">${L('地圖揀位置', 'Pick on map')}</button><button class="btn-d sm" data-fix="search" type="button">${L('搜尋', 'Search')}</button></div></div>`;
   if (mode !== 'map' && groups.some(g => [...g.rows.values()].some(r => live(r)[0]?.sched))) h += `<p class="legend"><span class="lg-s">05</span>${L('灰色數字 = 時間表班次，唔係實時位置', 'Grey digits = timetable, not live')}</p>`;
   if (document.activeElement?.id !== 'rad') st.innerHTML = h;     // 用家揀緊範圍就唔好重畫
+  paintNearFilter();
   $('nmap').hidden = mode !== 'map';
   // 地圖模式：收埋下面嘅車站列表（撳圖釘先跳去列表），地圖填滿畫面，唔使喺地圖上面碌頁面
   bd.hidden = mode === 'map'; document.body.classList.toggle('mapmode', mode === 'map');
   if (mode === 'map') drawMap();
-  bd.innerHTML = n ? groups.map(groupHtml).join('') + (hiddenN ? `<button class="btn-d big" id="moreStops" type="button">${L(`仲有 ${hiddenN} 個車站，顯示更多`, `${hiddenN} more stops — show more`)}</button>` : '') : `<div class="hero"><h1>${L('附近冇車站', 'No stops nearby')}</h1><p>${L('試下揀大啲嘅範圍，或者搜尋另一個地方。', 'Try a larger radius or another place.')}</p></div>`;
+  const cards = n ? groups.map((g, i) => groupHtml(g, i)).filter(Boolean) : [];
+  const filtering = filtMode !== 'all' || !!filtQ;
+  bd.innerHTML = cards.length ? cards.join('') + (hiddenN && !filtering ? `<button class="btn-d big" id="moreStops" type="button">${L(`仲有 ${hiddenN} 個車站，顯示更多`, `${hiddenN} more stops — show more`)}</button>` : '')
+    : filtering && n ? `<div class="hero"><h1>${L('冇符合篩選嘅路線', 'No matching routes')}</h1><p>${L('附近呢幾個站冇符合條件嘅班次，可以清除篩選或者擴大範圍。', 'None of the nearby stops match your filter.')}</p><button class="btn-d" id="clrNearFilt" type="button">${L('清除篩選', 'Clear filter')}</button></div>`
+    : `<div class="hero"><h1>${L('附近冇車站', 'No stops nearby')}</h1><p>${L('試下揀大啲嘅範圍，或者搜尋另一個地方。', 'Try a larger radius or another place.')}</p></div>`;
   if (focusKey) { const el = focusKey.startsWith('f:') ? bd.querySelector(`[data-fav="${CSS.escape(focusKey.slice(2))}"]`) : bd.querySelector(`[data-row="${CSS.escape(focusKey.slice(2))}"]`); el?.focus({preventScroll: true}); }
   for (const d of bd.querySelectorAll('details')) if (open.has(d.closest('[aria-label]')?.getAttribute('aria-label') + (d.classList.contains('compact') ? '#c' : ''))) d.open = true;
 }

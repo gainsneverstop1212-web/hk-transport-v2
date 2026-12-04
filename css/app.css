@@ -736,6 +736,17 @@ body.mapmode .status{padding:8px 0 6px}
 .p-opts .pinfo{margin:0;flex:1 1 200px}
 .chip.sm{height:32px;padding:0 11px;font-size:13px}
 .chip.sm[aria-pressed=true]{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+/* 附近頁快速交通篩選 + 路線號篩選 */
+.nfilt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 4px}
+.nfilt .chips{flex:1 1 200px;padding-bottom:0}
+.nf-q{flex:0 1 160px;min-width:128px}
+.nf-q input{width:100%;height:32px;padding:0 10px;border:1px solid #333;background:var(--flap);font-size:14px;color:var(--white);border-radius:0}
+.nf-q input::placeholder{color:#7e7e7e}
+/* 常用路線標題＋排序切換、自訂地點刪除掣 */
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}
+.sec-h .sec{margin:0}
+.plc-del{padding:0 10px;color:#aaa}
+.plc-del:hover{color:#ff8a80;border-color:#5a2a26}
 /* 桌面／寬螢幕「路線」頁：左邊全高搜尋結果，右邊固定路線鍵盤，唔再遮住列表 */
 @media (min-width:780px){
   #v-route:not(.picking) .route-shell{max-width:960px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}

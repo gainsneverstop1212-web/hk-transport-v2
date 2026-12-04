@@ -121,8 +121,34 @@ function applyRestored(prevLang){
     setTimeout(() => location.reload(), 600);
   }
 }
-// 登入／開 app：雲端同部機逐樣比較，新嘅蓋舊嘅；驗證格式正常先寫入，避免損壞資料拖垮成個 app
-export async function pullAndMerge(){
+// 首次登入多裝置合併：保留兩邊各自收藏嘅路線同自訂地點，唔會直接蓋走另一部機嘅收藏
+function mergeFavsJson(localRaw, remoteRaw){
+  try {
+    const loc = JSON.parse(localRaw), rem = JSON.parse(remoteRaw);
+    if (!Array.isArray(loc) || !Array.isArray(rem)) return remoteRaw;
+    const m = new Map();
+    for (const e of rem) if (Array.isArray(e) && e.length === 2) m.set(e[0], e[1]);
+    for (const e of loc) if (Array.isArray(e) && e.length === 2) {
+      const prev = m.get(e[0]);
+      if (!prev || (e[1]?.at || 0) > (prev?.at || 0)) m.set(e[0], e[1]);
+    }
+    return JSON.stringify([...m.entries()]);
+  } catch { return remoteRaw; }
+}
+function mergePlacesJson(localRaw, remoteRaw){
+  try {
+    const loc = JSON.parse(localRaw), rem = JSON.parse(remoteRaw);
+    if (!loc || !rem || typeof loc !== 'object' || typeof rem !== 'object') return remoteRaw;
+    const custom = Array.isArray(rem.custom) ? [...rem.custom] : [];
+    for (const c of (Array.isArray(loc.custom) ? loc.custom : [])) {
+      if (!c || !isFinite(+c.lat) || !isFinite(+c.lng)) continue;
+      if (!custom.some(x => x && Math.abs(+x.lat - +c.lat) < 0.001 && Math.abs(+x.lng - +c.lng) < 0.001)) custom.push(c);
+    }
+    return JSON.stringify({home: rem.home || loc.home || null, work: rem.work || loc.work || null, custom});
+  } catch { return remoteRaw; }
+}
+// 登入／開 app：雲端同部機逐樣比較，新嘅蓋舊嘅；首次登入自動合併兩邊收藏；驗證格式正常先寫入
+export async function pullAndMerge(firstSignIn = false){
   if (!user || !be || busy) return false;
   busy = true;
   const prevLang = S.set.lang;
@@ -131,6 +157,13 @@ export async function pullAndMerge(){
     let changed = false, needUp = !remote;
     for (const k of SYNC_KEYS) {
       const lt = lm[k] || 0, rt = rm[k] || 0, local = localStorage.getItem('hkgo:' + k);
+      if (firstSignIn && local != null && rd[k] != null && validSyncValue(k, rd[k]) && (k === 'favs2' || k === 'places')) {
+        const merged = k === 'favs2' ? mergeFavsJson(local, rd[k]) : mergePlacesJson(local, rd[k]);
+        if (merged !== local) { try { localStorage.setItem('hkgo:' + k, merged); changed = true; } catch {} }
+        if (merged !== rd[k]) { lm[k] = Math.max(lt, rt, Date.now()); needUp = true; }
+        else lm[k] = Math.max(lt, rt);
+        continue;
+      }
       if (rd[k] != null && rt > lt && validSyncValue(k, rd[k])) {
         if (rd[k] !== local) { try { localStorage.setItem('hkgo:' + k, rd[k]); changed = true; } catch {} }
         lm[k] = rt;
@@ -180,7 +213,7 @@ export function signIn(kind){
   return Promise.resolve(p).then(async u => {
     if (!u) return;                                   // 跳轉登入中
     user = u; store.set('acctSeen', true, true); emit('account');
-    const changed = await pullAndMerge();
+    const changed = await pullAndMerge(true);
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
   }).catch(e => {
     const c = e?.code || '';
@@ -201,7 +234,7 @@ export async function signInWithGoogleToken(idToken){
     const u = await b.signInWithIdToken(idToken);
     if (!u) return;
     user = u; store.set('acctSeen', true, true); emit('account');
-    const changed = await pullAndMerge();
+    const changed = await pullAndMerge(true);
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
   } catch (e) {
     console.error('GIS signIn', e);

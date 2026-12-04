@@ -1,5 +1,5 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, money, stopLoc, stopName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, nextDepAfter, isMtrStation, mtrXferMin, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {attachPicker, go, on, places, savePlaces, openSheet} from './ui.js';
@@ -218,7 +218,8 @@ export function fareGroups(legs){
     if (l.co === 'mtr') {
       let j = i; while (j + 1 < legs.length && legs[j + 1].co === 'mtr' && legs[j + 1].board === legs[j].alight) j++;
       const a = rt(legs[i].key).stops.mtr[legs[i].bseq], b = rt(legs[j].key).stops.mtr[legs[j].aseq];
-      out.push({from: i, to: j, f: mtrFare(a, b)}); i = j; continue;
+      const hasAel = legs.slice(i, j + 1).some(x => rt(x.key).route === 'AEL');
+      out.push({from: i, to: j, f: adjustFare(mtrFare(a, b), 'mtr', hasAel ? 'AEL' : rt(legs[i].key).route)}); i = j; continue;
     }
     out.push({from: i, to: i, f: legFare(rt(l.key), l.co, l.bseq, l.aseq)});
   }
@@ -295,7 +296,7 @@ function tidy(list, sort = 'fast'){
   return ok.filter(b => !ok.some(a => a !== b && a.legs.length < b.legs.length && !a.walkOnly
     && a.arriveT <= b.arriveT + 2 * 60000 && a.walkSum <= b.walkSum + walkTol && (b.fareUnknown || a.fareUnknown || a.fare <= b.fare + (sort === 'cheap' ? 0 : 4))));
 }
-export const toTrip = (o, from, to) => ({from, to, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0}))});
+export const toTrip = (o, from, to) => ({from, to, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0, xferMin: l.xferMin || 0}))});
 
 /* ---------- 規劃頁 ---------- */
 // mode：now = 而家出發、later = 揀出發時間、arrive = 幾點前要到

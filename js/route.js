@@ -1,6 +1,6 @@
 // 港住走 · 路線搜尋 + 路線詳情
 import {S, $, esc, store, L, nm, doorMin, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
-  dist, walkMin, serviceInfo, rideMin, cumTimes, fareAt, legFare, money, FERRY, icon, toast, stopsWithin} from './core.js';
+  dist, walkMin, serviceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {openPage, starBtn, toggleFav, isFav, on, openSheet, closeSheet, addLayer, back} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
@@ -73,7 +73,7 @@ export function initRoute(){
     if (j) { filt = j.dataset.jump; saveRouteState(); draw(); setTimeout(() => document.getElementById('ln-' + j.dataset.line)?.scrollIntoView({block: 'start', behavior: 'smooth'}), 40); return; }
     const ns = e.target.closest('[data-sta]');
     if (ns) { stationSheet(ns.dataset.sta, ns.dataset.co); return; }
-    const b = e.target.closest('[data-key]'); if (b) openRoute(b.dataset.key);
+    const b = e.target.closest('[data-key]'); if (b) openRoute(b.dataset.key, null, b.dataset.extra ? b.dataset.extra.split('\t') : null);
   };
   draw();
 }
@@ -196,24 +196,29 @@ function draw(){
   // 次序：號碼完全一樣排先 → 號碼 → 專營巴士（九巴、城巴）先過小巴 → 正常班先過特別班
   const RANK = {kmb: 0, ctb: 0, nlb: 1, lrtfeeder: 1, gmb: 2}, rk = r => RANK[r.co[0]] ?? 3, ex = r => r.route.toUpperCase() === q ? 0 : 1;
   keys.sort((a, b) => { const A = S.DB.routeList[a], B = S.DB.routeList[b]; return ex(A) - ex(B) || natural(A.route, B.route) || rk(A) - rk(B) || String(A.serviceType).localeCompare(String(B.serviceType)); });
-  // 合併聯營重複路線（例如九巴「觀塘(裕民坊)」同城巴「觀塘 (裕民坊)」只係差個空格）
+  // 合併聯營重複路線（例如九巴「觀塘(裕民坊)」同城巴「觀塘 (裕民坊)」只係差個空格），並保留所有聯營 key 俾詳情頁一齊攞班次
   const merged = [], bySig = new Map();
   for (const k of keys) {
     const r = S.DB.routeList[k];
     const sig = `${r.route.toUpperCase()}|${norm(r.orig?.zh)}|${norm(r.dest?.zh)}|${r.serviceType}`;
     const hit = bySig.get(sig);
-    if (hit) { for (const c of r.co) if (!hit.cos.includes(c)) hit.cos.push(c); continue; }
-    const item = {k, cos: [...r.co]};
+    if (hit) {
+      for (const c of r.co) if (!hit.cos.includes(c)) hit.cos.push(c);
+      if (!hit.extra.includes(k)) hit.extra.push(k);
+      continue;
+    }
+    const item = {k, cos: [...r.co], extra: []};
     bySig.set(sig, item);
     merged.push(item);
   }
-  list.innerHTML = merged.slice(0, 80).map(x => itemHtml(x.k, x.cos)).join('') || `<p class="hint">${L('冇呢條路線', 'No such route')}</p>`;
+  list.innerHTML = merged.slice(0, 80).map(x => itemHtml(x.k, x.cos, x.extra)).join('') || `<p class="hint">${L('冇呢條路線', 'No such route')}</p>`;
 }
-function itemHtml(k, cos){
+function itemHtml(k, cos, extra){
   const r = S.DB.routeList[k];
   const listCo = Array.isArray(cos) ? cos : r.co;
+  const exAttr = Array.isArray(extra) && extra.length ? ` data-extra="${esc(extra.join('\t'))}"` : '';
   const special = String(r.serviceType) !== '1' ? `<em>${L('特別班', 'Special')}</em>` : '';
-  return `<button class="ritem" type="button" data-key="${esc(k)}">${tilesFor(r)}
+  return `<button class="ritem" type="button" data-key="${esc(k)}"${exAttr}>${tilesFor(r)}
     <span class="ri-t"><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${L('由 ', 'From ')}${esc(nm(r.orig))}</small></span>
     <span class="ri-c">${listCo.map(coTag).join(' ')}${special}</span></button>`;
 }
@@ -272,9 +277,11 @@ function findOpposite(key, r, co){
 }
 
 /* ---------- 路線詳情 ---------- */
-export function openRoute(key, focusStop){
+export function openRoute(key, focusStop, extraKeys){
   const r = S.DB.routeList[key]; if (!r) return;
-  const rec = store.get('recentRoutes', []).filter(x => x !== key); rec.unshift(key); store.set('recentRoutes', rec.slice(0, 12));
+  const rec = (Array.isArray(store.get('recentRoutes', [])) ? store.get('recentRoutes', []) : []).filter(x => x !== key); rec.unshift(key); store.set('recentRoutes', rec.slice(0, 12));
+  const extras = Array.isArray(extraKeys) ? extraKeys.filter(ek => ek && ek !== key && S.DB.routeList[ek]) : [];
+  const allCos = [...new Set([...r.co, ...extras.flatMap(ek => S.DB.routeList[ek].co || [])])];
   const co = r.co.find(c => r.stops[c]?.length) || r.co[0], stops = r.stops[co];
   let sel = focusStop ? stops.indexOf(focusStop) : -1;
   if (sel < 0 && focusStop) for (const c of r.co) { const i = (r.stops[c] || []).indexOf(focusStop); if (i >= 0) sel = i; }
@@ -291,7 +298,7 @@ export function openRoute(key, focusStop){
   if (col) pg.style.setProperty('--c', col);
   const title = rail ? (mtr ? lineName(r.route) : L(`輕鐵 ${r.route.replace('*', '')} 綫`, `Light Rail ${r.route.replace('*', '')}`)) : '';
   pg.innerHTML = `<header class="pg-h${rail ? ' rail' + (dark ? ' dark' : '') : ''}"><button class="icon-btn" data-back type="button" aria-label="${L('返回', 'Back')}">${icon.back}</button>
-      ${tilesFor(r)}<div class="pg-t"><b>${rail ? esc(title) : `${L('往', 'To')} ${esc(nm(r.dest))}`}</b><small>${rail ? `${L('往', 'To')} ${esc(nm(r.dest))} · ${stops.length} ${L('個站', 'stops')}` : `${L('由 ', 'From ')}${esc(nm(r.orig))} · ${r.co.map(coName).join(' + ')}`}</small></div></header>
+      ${tilesFor(r)}<div class="pg-t"><b>${rail ? esc(title) : `${L('往', 'To')} ${esc(nm(r.dest))}`}</b><small>${rail ? `${L('往', 'To')} ${esc(nm(r.dest))} · ${stops.length} ${L('個站', 'stops')}` : `${L('由 ', 'From ')}${esc(nm(r.orig))} · ${allCos.map(coName).join(' + ')}`}</small></div></header>
     ${rail ? `<div class="rail-band"><div class="wrap">
       <div class="rb-dirs" role="group" aria-label="${L('方向', 'Direction')}">${(() => { const dup = dupDest(sibs); return sibs.map(([k, x]) => `<button type="button" data-dir="${esc(k)}" aria-pressed="${k === key}"><small>${dup(x) ? L(`由 ${esc(nm(x.orig))} 往`, `From ${esc(nm(x.orig))} to`) : L('往', 'To')}</small>${esc(nm(x.dest))}</button>`).join(''); })()}</div>
       <div class="rb-facts"><span><b>${stops.length}</b>${L(' 個站', ' stops')}</span><span><b>${endMin(r, co)}</b>${L(' 分鐘全程', ' min end to end')}</span>${si ? `<span><b>${si.first}</b>${L(' 首班', ' first')}</span><span><b>${si.last}</b>${L(' 尾班', ' last')}</span>` : ''}${si?.hw ? `<span><b>${si.hw}</b>${L(' 分鐘一班', ' min apart')}</span>` : ''}</div>
@@ -334,10 +341,22 @@ export function openRoute(key, focusStop){
     return l.map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}${e.plat ? ' · ' + L(`${esc(e.plat)}號月台`, `Plat ${esc(e.plat)}`) : ''}${e.sched ? ' · ' + L('時間表', 'sched.') : ''}</small></span>`).join('')
       || `<span class="none">${esc(etas.note || (etas.err ? L('暫時攞唔到資料', 'Unavailable') : L('暫無班次', 'No service')))}</span>`;
   }
+  // 統一收藏 ID 同格式（同附近頁完全一致，避免同一條港鐵／輕鐵出現兩個重複收藏）
+  const favSpec = (id, i) => {
+    if (co === 'mtr') {
+      const dir = (r.bound?.mtr || '').startsWith('U') ? 'UP' : 'DOWN', dest = stops[stops.length - 1];
+      return {fid: `mtr:${r.route}:${id}:${dir}:${dest}`, desc: {kind: 'mtr', line: r.route, sta: id, dir, dest}};
+    }
+    if (co === 'lightRail') {
+      const rn = r.route.replace('*', '');
+      return {fid: `lrt:${id}:${rn}:${r.dest.zh}`, desc: {kind: 'lrt', stop: id, route: rn, dest: r.dest}};
+    }
+    return {fid: key + '@' + id, desc: {kind: 'bus', key, co, stop: id, seq: i}};
+  };
   function paint(){
     list.innerHTML = stops.map((id, i) => {
-      const f = rail ? railFare(i) : fareAt(r, i), c = cum(i), isSel = i === sel;
-      const fid = key + '@' + id, bd = rail ? badges.get(id) : '';
+      const f = rail ? railFare(i) : adjustFare(fareAt(r, i), co, r.route), c = cum(i), isSel = i === sel;
+      const {fid} = favSpec(id, i), bd = rail ? badges.get(id) : '';
       return `<li class="${isSel ? 'open' : ''}${i === board ? ' board' : ''}${i === alight ? ' alight' : ''}${bd ? ' xfer' : ''}${i === nearest && S.here ? ' near' : ''}" data-i="${i}">
         <button class="st-btn" type="button" aria-expanded="${isSel}"><span class="st-n">${rail ? '' : i + 1}</span><span class="st-name">${esc(stopName(id))}${rail && other(id) ? `<small class="st-en">${esc(other(id))}</small>` : ''}${bd ? `<span class="xbs">${bd}</span>` : ''}</span>
         <span class="st-m">${i === board ? `<em class="tag y">${L('上車', 'Board')}</em>` : i === alight ? `<em class="tag w">${L('落車', 'Alight')}</em>` : c != null ? `+${c}′` : i === nearest && S.here && rail ? `<em class="tag n">${L('最近', 'Near')}</em>` : ''}${f != null && (rail || i < stops.length - 1) ? `<small>${money(f)}</small>` : ''}</span></button>
@@ -364,14 +383,28 @@ export function openRoute(key, focusStop){
   async function loadEta(){
     if (sel < 0) return;
     const memo = cycle(), at = sel;
-    const res = await Promise.all(r.co.filter(c => r.stops[c]?.[sel]).map(c => etaFor(memo, c, r, r.stops[c][sel], sel)));
+    const jobs = r.co.filter(c => r.stops[c]?.[sel]).map(c => etaFor(memo, c, r, r.stops[c][sel], sel));
+    // 合併聯營路線（例如 101R 九巴＋城巴）：同時配對另一間公司對應車站一齊攞到站時間
+    if (extras.length) {
+      const loc = stopLoc(stops[sel]), sName = norm(S.DB.stopList[stops[sel]]?.name?.zh);
+      for (const ek of extras) {
+        const er = S.DB.routeList[ek];
+        for (const ec of er.co) {
+          const est = er.stops[ec] || [];
+          let j = est.findIndex(sid => norm(S.DB.stopList[sid]?.name?.zh) === sName);
+          if (j < 0 && loc) { let bd = 120; est.forEach((sid, idx) => { const p = stopLoc(sid); if (p) { const d = dist(loc, p); if (d < bd) { bd = d; j = idx; } } }); }
+          if (j >= 0) jobs.push(etaFor(memo, ec, er, est[j], j));
+        }
+      }
+    }
+    const res = await Promise.all(jobs);
     if (at !== sel) return;
     etas = {list: res.flatMap(x => x.list).sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000), note: res.map(x => x.note).find(Boolean), err: res.every(x => x.err)};
     paint();
   }
   list.onclick = e => {
     const fb = e.target.closest('[data-fav]');
-    if (fb) { const id = fb.dataset.fav, i = +fb.closest('li').dataset.i; toggleFav(id, {kind: 'bus', key, co, stop: stops[i], seq: i}); paint(); return; }
+    if (fb) { const i = +fb.closest('li').dataset.i, {fid, desc} = favSpec(stops[i], i); toggleFav(fid, desc); paint(); return; }
     const li = e.target.closest('li'); if (!li) return;
     const i = +li.dataset.i;
     if (e.target.closest('[data-sta]')) { stationSheet(stops[i], co); return; }
