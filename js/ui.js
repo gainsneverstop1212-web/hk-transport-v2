@@ -229,16 +229,18 @@ export function searchStops(q, limit = 8){
   q = q.trim().toLowerCase();
   if (!q || /^[\x00-\x7f]$/.test(q)) return [];
   const qStn = /(站| station)$/.test(q) ? q.replace(/(站| station)$/, '') : '';
+  // 英文唔理空格／連字號：打「shatin」「tsimshatsui」都搵到「Sha Tin」「Tsim Sha Tsui」
+  const sq = t => t.replace(/[\s\-']/g, ''), qC = sq(q);
   const seen = new Map();
   for (const [id, s] of Object.entries(S.DB.stopList)) {
     if (!S.IDX.has(id)) continue;
-    const zh = s.name.zh || '', en = (s.name.en || '').toLowerCase();
+    const zh = s.name.zh || '', en = (s.name.en || '').toLowerCase(), enC = sq(en);
     // 「香港站」都要搵到港鐵「香港」站（車站資料入面冇「站」字）
-    if (!zh.toLowerCase().includes(q) && !en.includes(q) && !(qStn && (zh === qStn || en === qStn))) continue;
+    if (!zh.toLowerCase().includes(q) && !en.includes(q) && !(qC.length >= 3 && enC.includes(qC)) && !(qStn && (zh === qStn || en === qStn))) continue;
     // 同名車站如果相距超過 1 公里，當係唔同地方（例如全港有幾個「新圍村」）
     const key = [...seen.keys()].find(k => k.startsWith(zh + '|') && dist(seen.get(k), s.location) < 1000) || zh + '|' + seen.size;
     if (!seen.has(key)) seen.set(key, {kind: 'stop', name: s.name, lat: s.location.lat, lng: s.location.lng, cos: new Set(), routes: new Set(), rail: false,
-      score: zh === q || zh === q + '站' || zh + '站' === q || en === q || en + ' station' === q ? 0 : zh.startsWith(q) || en.startsWith(q) ? 1 : 2});
+      score: zh === q || zh === q + '站' || zh + '站' === q || en === q || en + ' station' === q || enC === qC || enC + 'station' === qC ? 0 : zh.startsWith(q) || en.startsWith(q) || enC.startsWith(qC) ? 1 : 2});
     const x = seen.get(key);
     for (const e of S.IDX.get(id)) { x.cos.add(e.co); if (e.co === 'mtr' || e.co === 'lightRail') x.rail = true; if (x.routes.size < 4 && e.co !== 'mtr') x.routes.add(S.DB.routeList[e.key].route.replace('*', '')); }
     if (seen.size > 300) break;

@@ -596,14 +596,16 @@ const IOS_UA = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform
 const walkNavUrl = () => IOS_UA ? `https://maps.apple.com/?saddr=${from.lat},${from.lng}&daddr=${to.lat},${to.lng}&dirflg=w`
   : `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=walking`;
 // 遲啲先出發嘅方案：下載一個行事曆提醒（出門前 5 分鐘 + 出門時各響一次）
+// iCalendar 文字要跳脫 \ , ; 同換行（RFC 5545）
+const icsTxt = s => String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
 function calReminder(o){
   const stamp = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const first = o.legs[0], name = first ? routeLabel(rt(first.key)) : '';
-  const title = L(`港住走：${hhmm(o.leaveT)} 出門${name ? '搭 ' + name : ''}`, `Rushing HK: leave ${hhmm(o.leaveT)}${name ? ' for ' + name : ''}`).replace(/[,;\n]/g, ' ');
-  const desc = L(`去 ${labelOf(to)}，約 ${hhmm(o.arriveT)} 到。出門前返嚟港住走睇最新班次。`, `To ${labelOf(to)}, arrive ~${hhmm(o.arriveT)}. Check Rushing HK for live times before leaving.`).replace(/[,;\n]/g, ' ');
+  const title = L(`港住走：${hhmm(o.leaveT)} 出門${name ? '搭 ' + name : ''}`, `Rushing HK: leave ${hhmm(o.leaveT)}${name ? ' for ' + name : ''}`);
+  const desc = L(`去 ${labelOf(to)}，約 ${hhmm(o.arriveT)} 到。出門前返嚟港住走睇最新班次。`, `To ${labelOf(to)}, arrive ~${hhmm(o.arriveT)}. Check Rushing HK for live times before leaving.`);
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HKGO//Plan//ZH', 'BEGIN:VEVENT', `UID:hkgo-plan-${Date.now()}@hkgo`, `DTSTAMP:${stamp(Date.now())}`,
-    `DTSTART:${stamp(o.leaveT)}`, `DTEND:${stamp(o.arriveT)}`, `SUMMARY:${title}`, `DESCRIPTION:${desc}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:-PT5M', 'END:VALARM',
+    `DTSTART:${stamp(o.leaveT)}`, `DTEND:${stamp(o.arriveT)}`, `SUMMARY:${icsTxt(title)}`, `DESCRIPTION:${icsTxt(desc)}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(title)}`, 'TRIGGER:-PT5M', 'END:VALARM',
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const url = URL.createObjectURL(new Blob([ics], {type: 'text/calendar;charset=utf-8'}));
   const a = document.createElement('a'); a.href = url; a.download = 'hkgo-leave.ics'; document.body.appendChild(a); a.click(); a.remove();

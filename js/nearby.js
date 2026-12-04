@@ -61,6 +61,13 @@ export function initNearby(){
     btn.classList.toggle('tracking', liveTracking);
     btn.querySelector('span').textContent = liveTracking ? L('追蹤中', 'Live') : L('定位', 'Locate');
     if (st === 'outside') { $('locName').textContent = L('你而家唔喺香港', 'You are outside Hong Kong'); $('locSub').textContent = L('可以搜尋或者揀一個地點試用', 'Search or pick a place to try'); }
+    // 停咗定位（包括一開 app 自動定位俾人撳「不允許」）：唔好一直顯示「定位緊…」
+    if (st === 'off' || st === 'denied') {
+      if (S.here) paintLoc();
+      else $('locSub').textContent = store.get('gpsDenied', false)
+        ? L('冇定位權限 · 可以搜尋或者揀一個地點（要用定位就喺手機設定開返瀏覽器位置權限）', 'No location permission · search or pick a place')
+        : L('撳「定位」用你嘅位置，或者揀一個地點', 'Tap Locate, or pick a place');
+    }
     if (st === 'denied') toast(L('你冇俾定位權限，可以用搜尋或者揀地點。', 'Location permission denied — search or pick a place.'));
     if (st === 'error') toast(L('暫時攞唔到位置', 'Could not get location'));
     if ((st === 'rough' || st === 'busy') && S.here?.mode !== 'gps') { $('locSub').textContent = st === 'rough' ? L('定位緊，等 GPS 收到衛星（行近窗口會快啲）…', 'Locating — waiting for GPS (near a window helps)…') : L('定位緊…', 'Locating…'); }

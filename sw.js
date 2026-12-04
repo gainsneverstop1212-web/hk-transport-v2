@@ -1,5 +1,5 @@
 // 港住走 service worker：快取 app 外殼（網絡優先），實時到站一律唔快取
-const SHELL = 'hkgo-shell-v46';   // 同 js/core.js 嘅 APP_VER 一齊改
+const SHELL = 'hkgo-shell-v47';   // 同 js/core.js 嘅 APP_VER 一齊改
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/ui.js', './js/map.js',
   './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/account.js', './js/account-config.js', './share.html',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];

@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 46;
+export const APP_VER = 47;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -124,7 +124,8 @@ export const onCellular = () => { const c = navigator.connection; return !!c && 
 export async function refreshDb(force){
   if (!force) {
     if (S.set.data === 'manual') return 'skip';
-    if (S.set.data === 'wifi' && onCellular()) return 'cell';
+    // iPhone 冇 navigator.connection，分唔到 Wi-Fi／流動數據：揀咗「只限 Wi-Fi」就唔好自動下載 8 MB，等用家自己撳「而家更新」
+    if (S.set.data === 'wifi' && (!('connection' in navigator) || onCellular())) return 'cell';
     if (Date.now() - store.get('dbTime', 0) < 864e5) return 'fresh';
   }
   const cache = await caches.open('hkgo-data-v1').catch(() => null);

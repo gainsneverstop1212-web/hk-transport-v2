@@ -183,6 +183,14 @@ function stopsLeft(l){
     const d = dist(curPos, p);
     if (d < bd) { bd = d; bi = k; }
   }
+  // iPhone 鎖機時 JS 會停，解鎖嗰陣架車可能已經行過咗 5 個站以上：窗口內冇站喺附近，就喺餘下全部站搵（要再近啲，200 米內先信）
+  if (bd >= 350 && end < l.aseq) {
+    for (let k = end + 1; k <= l.aseq; k++) {
+      const p = stopLoc(st[k]); if (!p) continue;
+      const d = dist(curPos, p);
+      if (d < 200 && d < bd) { bd = d; bi = k; }
+    }
+  }
   if (bi > cur && bd < 350) { cur = bi; trip.maxIdx[trip.li] = cur; }
   const ap = stopLoc(l.alight);
   return {left: Math.max(0, l.aseq - cur), dAlight: ap ? dist(curPos, ap) : Infinity};
@@ -376,8 +384,11 @@ async function loadPlanB(force){
   planBBusy = true;
   try {
     const curSig = legSig(trip);
-    const opts = await planTrip(tg.from, tg.to, 6, {sort: 'fast'});
-    planBList = (opts || []).filter(o => o.legs?.length && legSig(o) !== curSig).slice(0, 4);
+    const opts = await planTrip(tg.from, tg.to, 8, {sort: 'fast'});
+    // 走咗車／塞車先會撳 Plan B：第一程仲係搭返同一條線（好多時就係啱啱走咗嗰架車）唔算替代路線
+    const rno = k => (S.DB.routeList[k]?.route || k || '').replace('*', '');
+    const curRoute = rno(trip.legs[trip.li]?.key);
+    planBList = (opts || []).filter(o => o.legs?.length && legSig(o) !== curSig && rno(o.legs[0].key) !== curRoute).slice(0, 4);
     planBAt = now();
   } catch {}
   finally {
@@ -445,11 +456,13 @@ function other(){
 }
 
 /* ---------- 行事曆提醒：iPhone 鎖咗機網頁 app 唔會響，行事曆鬧鐘一定會響 ---------- */
+// iCalendar 文字要跳脫 \ , ; 同換行（RFC 5545）
+const icsTxt = s => String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
 function calendar(){
   const c = chain(), stamp = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const ev = [], uid = Date.now();
   const add = (k, start, end, title, desc) => ev.push(['BEGIN:VEVENT', `UID:hkgo-${uid}-${k}@hkgo`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(Math.max(end, start + 60000))}`,
-    `SUMMARY:${title.replace(/[,;\n]/g, ' ')}`, `DESCRIPTION:${desc.replace(/[,;\n]/g, ' ')}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title.replace(/[,;\n]/g, ' ')}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
+    `SUMMARY:${icsTxt(title)}`, `DESCRIPTION:${icsTxt(desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
   const i0 = trip.li;
   if (trip.stage === 'prep') { const l = trip.legs[0], lv = c.legs[0].boardT - walkOf(0) * 60000; add('leave', lv, c.legs[0].boardT, L(`港住走：出門搭 ${rname(l)}`, `Rushing HK: leave for ${rname(l)}`), L(`${hhmm(lv)} 出門 · 行去 ${stopName(l.board)} · ${hhmm(c.legs[0].boardT)} 班車`, `Leave ${hhmm(lv)} for ${stopName(l.board)}`)); }
   trip.legs.forEach((l, k) => {
