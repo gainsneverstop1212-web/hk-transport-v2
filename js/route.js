@@ -28,6 +28,9 @@ export function initRoute(){
     </div>
     <div class="keypad" id="keypad" aria-label="${L('路線鍵盤', 'Route keypad')}"><div class="kp-num"></div><div class="kp-let"></div></div>
   </div>`;
+  const nums = '123456789'.split('');
+  $('keypad').querySelector('.kp-num').innerHTML = [...nums, 'del', '0', 'go'].map(k => k === 'go' ? `<span></span>`
+    : `<button type="button" data-k="${k}" aria-label="${k === 'del' ? L('刪除', 'Delete') : k}">${k === 'del' ? '⌫' : k}</button>`).join('');
   const syncKbBtn = () => {
     const hidden = v.classList.contains('kp-hide');
     $('rqKb').textContent = hidden ? L('鍵盤', 'Keypad') : L('收起鍵盤', 'Hide keypad');
@@ -53,6 +56,7 @@ export function initRoute(){
     q = k === 'del' ? q.slice(0, -1) : (q + k).slice(0, 6);
     saveRouteState();
     draw();
+    if (window.scrollY > 0) window.scrollTo(0, 0);
   };
   // 桌面版支援直接用實體鍵盤打路線號碼（0-9、A-Z、Backspace、Escape）
   window.addEventListener('keydown', e => {
@@ -60,12 +64,12 @@ export function initRoute(){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (e.key === 'Backspace') { if (q) { e.preventDefault(); q = q.slice(0, -1); saveRouteState(); draw(); } return; }
-    if (e.key === 'Escape') { if (q) { e.preventDefault(); q = ''; saveRouteState(); draw(); } return; }
+    if (e.key === 'Backspace') { if (q) { e.preventDefault(); q = q.slice(0, -1); saveRouteState(); draw(); if (window.scrollY > 0) window.scrollTo(0, 0); } return; }
+    if (e.key === 'Escape') { if (q) { e.preventDefault(); q = ''; saveRouteState(); draw(); if (window.scrollY > 0) window.scrollTo(0, 0); } return; }
     if (/^[0-9a-zA-Z]$/.test(e.key)) {
       const k = e.key.toUpperCase();
       const btn = $('keypad').querySelector(`button[data-k="${CSS.escape(k)}"]:not(:disabled)`);
-      if (btn) { e.preventDefault(); q = (q + k).slice(0, 6); saveRouteState(); draw(); }
+      if (btn) { e.preventDefault(); q = (q + k).slice(0, 6); saveRouteState(); draw(); if (window.scrollY > 0) window.scrollTo(0, 0); }
     }
   });
   $('rList').onclick = e => {
@@ -169,6 +173,7 @@ function draw(){
     list.innerHTML = filt === 'mtr' ? mtrPicker() : filt === 'lrt' ? lrtPicker() : ferryPicker();
     return;
   }
+  $('rqDisp').classList.toggle('s5', q.length >= 5);
   $('rqDisp').innerHTML = q ? flaps(q.padEnd(4, ' ')) : `<span class="ph">${L('輸入路線號碼', 'Type a route')}</span>`;
   const nexts = new Set(), keys = [];
   for (const [num, ks] of S.NUMS) {
@@ -178,9 +183,10 @@ function draw(){
     if (num.length > q.length) nexts.add(num[q.length].toUpperCase());
     if (q) keys.push(...okKeys);
   }
-  const nums = '123456789'.split('');
-  $('keypad').querySelector('.kp-num').innerHTML = [...nums, 'del', '0', 'go'].map(k => k === 'go' ? `<span></span>`
-    : `<button type="button" data-k="${k}" ${k !== 'del' && !nexts.has(k) ? 'disabled' : ''} aria-label="${k === 'del' ? L('刪除', 'Delete') : k}">${k === 'del' ? '⌫' : k}</button>`).join('');
+  for (const b of $('keypad').querySelectorAll('.kp-num button[data-k]')) {
+    const k = b.dataset.k;
+    if (k !== 'del') b.disabled = !nexts.has(k);
+  }
   const lets = [...nexts].filter(c => !/[0-9]/.test(c)).sort();
   const kl = $('keypad').querySelector('.kp-let');
   kl.innerHTML = lets.map(c => `<button type="button" data-k="${esc(c)}">${esc(c)}</button>`).join('');
