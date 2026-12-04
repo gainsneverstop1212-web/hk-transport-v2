@@ -16,7 +16,7 @@ const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
-const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain || (location.hostname.endsWith('.web.app') && FIREBASE_CONFIG?.authDomain?.startsWith(location.hostname.replace(/\.web\.app$/, '.')));
+const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain;
 const isMobileOrPwa = () => window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches || /iP(hone|ad|od)|Android/i.test(navigator.userAgent);
 
 function validSyncValue(k, raw){
