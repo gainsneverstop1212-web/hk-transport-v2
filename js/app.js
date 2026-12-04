@@ -73,8 +73,9 @@ async function boot(){
   if (wantGps && lastGps) setHere({...lastGps, label: L('你嘅位置', 'Your location'), mode: 'gps'});
   else if (saved) setHere({...saved, mode: 'manual'});
   go(dueCommute() ? 'saved' : store.get('tab', 'near'));
-  const autoGps = () => { if (wantGps || store.get('gpsUsed', false)) startGps(); };
-  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted' || (wantGps && p.state !== 'denied')) startGps(); }).catch(autoGps);
+  // 曾經授權／用過 GPS 嘅手機先自動開長期定位；首次開機（未授權）唔喺 onload 強行彈窗，免得 iOS Safari 靜默鎖死定位
+  const autoGps = () => { if (wantGps && store.get('gpsUsed', false)) startGps(); };
+  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted' && wantGps) startGps(); else if (p.state !== 'denied' && p.state !== 'prompt') autoGps(); }).catch(autoGps);
   else autoGps();
   window.addEventListener('online', () => { S.online = true; });
   window.addEventListener('offline', () => { S.online = false; });

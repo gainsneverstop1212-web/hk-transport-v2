@@ -34,15 +34,20 @@ export function startGps(force = false){
   gpsWant = true; store.set('gpsWant', true);
   if (watchId != null && !force) return;
   stopGps(false); emit('gps', S.here?.mode === 'gps' ? 'on' : 'busy');
-  let pending = null;
+  let pending = null, gotAny = false;
   lastFix = Date.now();
   const use = p => { clearTimeout(roughT); roughT = null; pending = null; setHere(p); store.set('gpsUsed', true); };
   const onPos = pos => {
+    gotAny = true;
     const c = pos.coords;
     const p = {lat: c.latitude, lng: c.longitude, acc: c.accuracy, at: pos.timestamp || Date.now(), label: L('你嘅位置', 'Your location'), mode: 'gps'};
     lastFix = Date.now();
     S.gpsFix = p; emit('fix', p);
-    if (!inHK(p)) { stopGps(true); emit('gps', 'outside'); return; }
+    if (!inHK(p)) {
+      stopGps(true); emit('gps', 'outside');
+      toast(L('偵測到你而家唔喺香港，請搜尋或揀一個香港地點', 'Outside Hong Kong — search or pick a HK place'), 4000);
+      return;
+    }
     const cur = S.here?.mode === 'gps' ? S.here : null;
     // 未有 GPS 位置：粗略嘅先等幾秒，期間有準啲嘅就即刻用
     if (!cur) {
@@ -72,9 +77,13 @@ export function startGps(force = false){
     clearTimeout(retryT);
     retryT = setTimeout(() => { if (gpsWant && Date.now() - lastFix > 15000) restart(); }, 3000);
   };
+  // iOS Safari 唔好同時開 watchPosition + getCurrentPosition（會有機會一齊卡死）：
+  // 先只開 watchPosition；如果 6 秒仲未收到任何座標（例如喺室內），先補一次低精度快速定位
   watchId = navigator.geolocation.watchPosition(onPos, onErr, GPS_OPTS);
-  // 即刻補一次快速定位（部分手機 watchPosition 第一次出值偏慢）
-  navigator.geolocation.getCurrentPosition(onPos, () => {}, {enableHighAccuracy: true, maximumAge: 10000, timeout: 10000});
+  retryT = setTimeout(() => {
+    if (!gpsWant || gotAny) return;
+    navigator.geolocation.getCurrentPosition(onPos, () => {}, {enableHighAccuracy: false, maximumAge: 60000, timeout: 10000});
+  }, 6000);
   // 心跳監察：手機由地底／背景返嚟時 watchPosition 可能靜默停咗，每 20 秒檢查一次並自動重連
   guardT = setInterval(() => {
     if (!gpsWant || document.hidden) return;
