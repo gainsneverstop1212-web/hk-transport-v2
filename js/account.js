@@ -3,17 +3,30 @@
 // · 登入之後：每次改設定、加常用地點都會自動上傳；喺另一部手機登入就會攞返晒
 // · 衝突：每樣資料記住最後修改時間，新嘅蓋舊嘅
 // · 隨時可以登出（部機資料保留）或者刪除帳戶（雲端資料即刻刪除）
-import {S, $, esc, store, L, toast, hhmm} from './core.js';
-import {emit} from './ui.js';
+import {S, $, esc, store, L, toast, hhmm, applyTextSize} from './core.js';
+import {emit, reloadSyncedUI} from './ui.js';
 import {FIREBASE_CONFIG, PROVIDERS} from './account-config.js';
 
 // 會同步嘅資料（唔包括你最後所在位置、進行中嘅行程、快取）
-export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort'];
+export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir'];
+const ARR_KEYS = new Set(['favs2', 'habitLog', 'recentRoutes', 'planRecent', 'destNo']);
+const OBJ_KEYS = new Set(['settings', 'places', 'destCount']);
 const META = 'syncMeta';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
-let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false;
+let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
+const isStandalonePwa = () => window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+
+function validSyncValue(k, raw){
+  if (typeof raw !== 'string') return false;
+  try {
+    const v = JSON.parse(raw);
+    if (ARR_KEYS.has(k)) return Array.isArray(v);
+    if (OBJ_KEYS.has(k)) return !!v && typeof v === 'object' && !Array.isArray(v);
+    return true;
+  } catch { return false; }
+}
 
 /* ---------- 後端（Firebase，用到先載入，唔登入就唔會下載） ---------- */
 async function backend(){
@@ -24,13 +37,34 @@ async function backend(){
     const app = initializeApp(FIREBASE_CONFIG), auth = A.getAuth(app), db = F.getFirestore(app);
     auth.languageCode = S.set.lang === 'en' ? 'en' : 'zh-TW';
     const ref = uid => F.doc(db, 'users', uid);
+    const makeProvider = kind => {
+      const p = kind === 'apple' ? new A.OAuthProvider('apple.com') : new A.GoogleAuthProvider();
+      if (kind === 'apple') { p.addScope('email'); p.addScope('name'); p.setCustomParameters({locale: S.set.lang === 'en' ? 'en_US' : 'zh_HK'}); }
+      else p.setCustomParameters({prompt: 'select_account'});
+      return p;
+    };
     be = {
       onUser: cb => A.onAuthStateChanged(auth, cb),
+      checkRedirect: () => A.getRedirectResult(auth).catch(() => null),
       signIn: async kind => {
-        const p = kind === 'apple' ? new A.OAuthProvider('apple.com') : new A.GoogleAuthProvider();
-        if (kind === 'apple') { p.addScope('email'); p.addScope('name'); p.setCustomParameters({locale: S.set.lang === 'en' ? 'en_US' : 'zh_HK'}); }
-        else p.setCustomParameters({prompt: 'select_account'});
-        return (await A.signInWithPopup(auth, p)).user;
+        const p = makeProvider(kind);
+        // iOS 加至主畫面 PWA 唔支援彈出視窗登入，直接用跳轉登入
+        if (isStandalonePwa()) {
+          store.set('acctSeen', true, true);
+          await A.signInWithRedirect(auth, p);
+          return null;
+        }
+        try {
+          return (await A.signInWithPopup(auth, p)).user;
+        } catch (e) {
+          const c = e?.code || '';
+          if (/popup-blocked|operation-not-supported/.test(c)) {
+            store.set('acctSeen', true, true);
+            await A.signInWithRedirect(auth, p);
+            return null;
+          }
+          throw e;
+        }
       },
       signOut: () => A.signOut(auth),
       read: async uid => { const d = await F.getDoc(ref(uid)); return d.exists() ? d.data() : null; },
@@ -53,7 +87,7 @@ async function backend(){
 export function _useBackend(fake){ be = fake; }
 
 /* ---------- 同步 ---------- */
-const meta = () => store.get(META, {});
+const meta = () => { const m = store.get(META, {}); return m && typeof m === 'object' ? m : {}; };
 const snapshot = () => { const data = {}, m = meta(); for (const k of SYNC_KEYS) { const v = localStorage.getItem('hkgo:' + k); if (v != null) data[k] = v; } return {data, meta: m}; };
 // 部機改咗資料：記低時間，有登入就（1.5 秒後）上傳
 store.onChange = k => {
@@ -66,16 +100,29 @@ async function upload(){
   try { await be.write(user.uid, snapshot()); lastSync = Date.now(); store.set('syncAt', lastSync, true); emit('account'); }
   catch { clearTimeout(upT); upT = setTimeout(upload, 30000); }   // 冇網：30 秒後再試
 }
-// 登入／開 app：雲端同部機逐樣比較，新嘅蓋舊嘅；雲端有更新就重新載入 app（所有頁面即刻用返雲端資料）
+// 即時將雲端還原嘅資料套用到而家個畫面（唔使粗暴 reload，只有語言變咗先重載一次）
+function applyRestored(prevLang){
+  const nextSet = store.get('settings', null);
+  if (nextSet && typeof nextSet === 'object') Object.assign(S.set, nextSet);
+  applyTextSize();
+  reloadSyncedUI();
+  emit('account');
+  if (S.set.lang !== prevLang && !sessionStorage.getItem('hkgo:langSynced')) {
+    try { sessionStorage.setItem('hkgo:langSynced', '1'); } catch {}
+    setTimeout(() => location.reload(), 600);
+  }
+}
+// 登入／開 app：雲端同部機逐樣比較，新嘅蓋舊嘅；驗證格式正常先寫入，避免損壞資料拖垮成個 app
 export async function pullAndMerge(){
   if (!user || !be || busy) return false;
   busy = true;
+  const prevLang = S.set.lang;
   try {
     const remote = await be.read(user.uid), rm = remote?.meta || {}, rd = remote?.data || {}, lm = meta();
     let changed = false, needUp = !remote;
     for (const k of SYNC_KEYS) {
       const lt = lm[k] || 0, rt = rm[k] || 0, local = localStorage.getItem('hkgo:' + k);
-      if (rd[k] != null && rt > lt) {
+      if (rd[k] != null && rt > lt && validSyncValue(k, rd[k])) {
         if (rd[k] !== local) { try { localStorage.setItem('hkgo:' + k, rd[k]); changed = true; } catch {} }
         lm[k] = rt;
       } else if (local != null && (lt > rt || rd[k] == null)) { needUp = true; if (!lm[k]) lm[k] = 1; }
@@ -83,9 +130,10 @@ export async function pullAndMerge(){
     store.set(META, lm, true);
     if (needUp) await be.write(user.uid, snapshot());
     lastSync = Date.now(); store.set('syncAt', lastSync, true);
-    emit('account');
+    if (changed) applyRestored(prevLang);
+    else emit('account');
     return changed;
-  } catch { return false; }
+  } catch (e) { console.warn('pullAndMerge', e); return false; }
   finally { busy = false; }
 }
 
@@ -94,24 +142,27 @@ export function initAccount(){
   if (!enabled()) return;
   // 之前登入過先喺背景載入（冇登入過唔使下載任何嘢）
   if (!store.get('acctSeen', false) && !be?.fake) return;
-  setTimeout(() => backend().then(watch).catch(() => {}), 1500);
+  setTimeout(() => backend().then(async b => { await b.checkRedirect?.(); watch(b); }).catch(() => {}), 800);
 }
 let watching = false;
 function watch(b){
   if (watching) return; watching = true;
   b.onUser(async u => {
     user = u || null; emit('account');
-    if (user && await pullAndMerge()) { toast(L('已攞返你帳戶嘅設定同常用地點', 'Restored your settings and places'), 2500); setTimeout(() => location.reload(), 900); }
+    if (user && !signingIn && await pullAndMerge()) {
+      toast(L('已攞返你帳戶嘅設定同常用地點', 'Restored your settings and places'), 2500);
+    }
   });
 }
 export async function signIn(kind){
+  signingIn = true;
   try {
     const b = await backend(); watch(b);
     const u = await b.signIn(kind);
+    if (!u) return;                                   // 跳轉登入中
     user = u; store.set('acctSeen', true, true); emit('account');
     const changed = await pullAndMerge();
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
-    if (changed) setTimeout(() => location.reload(), 900);
   } catch (e) {
     const c = e?.code || '';
     if (/popup-closed|cancelled-popup/.test(c)) return;
@@ -119,6 +170,8 @@ export async function signIn(kind){
       : /network/.test(c) ? L('網絡問題，登入唔到', 'Network problem — could not sign in')
       : /not configured/.test(e?.message || '') ? L('帳戶功能未開通', 'Accounts are not set up yet')
       : L('登入唔到，請再試', 'Could not sign in — please try again'), 4000);
+  } finally {
+    signingIn = false;
   }
 }
 export async function signOut(){
@@ -143,9 +196,9 @@ export function accountHtml(){
     ${PROVIDERS?.apple !== false ? `<button class="acct-b apple" type="button" data-acct="apple">${APPLE}<span>${L('用 Apple 登入', 'Sign in with Apple')}</span></button>` : ''}
     ${PROVIDERS?.google !== false ? `<button class="acct-b google" type="button" data-acct="google">${GOOGLE}<span>${L('用 Google 登入', 'Sign in with Google')}</span></button>` : ''}
     <small class="acct-p">${L('只會儲存你喺 app 入面嘅設定；只有你登入先睇到，隨時可以刪除。', 'Only your in-app settings are stored, visible only to you, deletable any time.')}</small></div>`;
-  const name = user.displayName || user.email || L('已登入', 'Signed in');
+  const name = (user.displayName || '').trim() || (user.email || '').trim() || L('已登入', 'Signed in');
   return `<div class="acct in">
-    <span class="acct-av" aria-hidden="true">${esc((name || '?').trim()[0].toUpperCase())}</span>
+    <span class="acct-av" aria-hidden="true">${esc(name.charAt(0).toUpperCase() || '?')}</span>
     <div class="acct-t"><b>${esc(name)}</b><small>${user.email && user.displayName ? esc(user.email) + ' · ' : ''}${lastSync ? L(`已同步 ${hhmm(lastSync)}`, `Synced ${hhmm(lastSync)}`) : L('同步緊…', 'Syncing…')}</small></div>
     <div class="acct-x"><button class="btn-d sm" type="button" data-acct="out">${L('登出', 'Sign out')}</button><button class="btn-d sm danger" type="button" data-acct="del">${L('刪除帳戶', 'Delete account')}</button></div></div>`;
 }

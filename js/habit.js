@@ -11,7 +11,11 @@ const hkDay = t => new Date(t + 288e5).toISOString().slice(0, 10);
 const isWk = () => { const d = dayIdx(); return d >= 1 && d <= 5; };   // 公眾假期當星期日
 const pt = p => p && {lat: +(+p.lat).toFixed(5), lng: +(+p.lng).toFixed(5), label: p.label || ''};
 
-export const habitLog = () => store.get(KEY, []);
+const okPt = p => p && typeof p === 'object' && isFinite(+p.lat) && isFinite(+p.lng);
+export const habitLog = () => {
+  const raw = store.get(KEY, []);
+  return Array.isArray(raw) ? raw.filter(e => e && typeof e === 'object' && okPt(e.from) && okPt(e.to) && isFinite(+e.m)) : [];
+};
 // 出門嗰刻記低一程（同一日同一個目的地只記一次）
 export function logTrip(trip, t = now()){
   if (S.set.learn === 'off' || !trip?.from || !trip?.to || !trip.legs?.length) return;

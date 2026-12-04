@@ -51,19 +51,22 @@ async function draw(force){
   drawPlaces(); drawSettings();
   const t = target(), sm = $('smart');
   if (!t) sm.innerHTML = `<div class="smart empty"><p class="lbl">${L('智能主頁', 'Smart home')}</p><h2>${L('設定屋企同學校／公司', 'Set Home and School / Work')}</h2><p>${L('設定之後，呢度會按時間自動話你知幾時出門：朝早去學校／返工，夜晚返屋企。', 'Then this card tells you when to leave — to work in the morning, home in the evening.')}</p></div>`;
-  else if (!S.here && !t.habit) sm.innerHTML = `<div class="smart empty"><p class="lbl">${L('去', 'To')} ${esc(t.label)}</p><h2>${L('需要你嘅位置', 'Needs your location')}</h2><p>${L('喺「附近」頁撳定位，或者揀一個地點。', 'Locate yourself on the Nearby tab first.')}</p></div>`;
+  else if (!S.here && !t.from) sm.innerHTML = `<div class="smart empty"><p class="lbl">${L('去', 'To')} ${esc(t.label)}</p><h2>${L('需要你嘅位置', 'Needs your location')}</h2><p>${L('喺「附近」頁撳定位，或者揀一個地點。', 'Locate yourself on the Nearby tab first.')}</p></div>`;
   else if (!smartBusy && (!smart || Date.now() - smartAt > 180000 || smart.t.label !== t.label || (force && Date.now() - smartAt > 30000))) {
     if (!smart || smart.t.label !== t.label) sm.innerHTML = `<div class="smart"><p class="lbl">${L('去', 'To')} ${esc(t.label)}</p><p class="loading">${L('計緊最快路線…', 'Finding the fastest trip…')}</p></div>`;
     smartAt = Date.now(); smartBusy = true;
-    // 未定位但係學識咗嘅通勤：用平時嘅起點計（通常係屋企）
-    const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
-    const opts = await planTrip(from, t, 6).catch(() => []);
-    smartBusy = false;
-    // 路線出事：揀一個唔經受影響路線嘅方案
-    const bad = badLines(), withLegs = opts.filter(o => o.legs.length), hit = o => o.legs.map(legLine).filter(k => bad.has(k));
-    const best = withLegs[0], ok = withLegs.find(o => !hit(o).length);
-    const o = ok || best || opts[0];
-    smart = {t, o, from, avoided: best && ok && best !== ok ? hit(best) : null, stuck: best && !ok ? hit(best) : null};
+    try {
+      // 未定位但係學識咗嘅通勤：用平時嘅起點計（通常係屋企）
+      const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label, kind: S.here.kind || null, noDoor: !!S.here.noDoor} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
+      const opts = await planTrip(from, t, 6).catch(() => []);
+      // 路線出事：揀一個唔經受影響路線嘅方案
+      const bad = badLines(), withLegs = opts.filter(o => o.legs.length), hit = o => o.legs.map(legLine).filter(k => bad.has(k));
+      const best = withLegs[0], ok = withLegs.find(o => !hit(o).length);
+      const o = ok || best || opts[0];
+      smart = {t, o, from, avoided: best && ok && best !== ok ? hit(best) : null, stuck: best && !ok ? hit(best) : null};
+    } finally {
+      smartBusy = false;
+    }
   }
   if (smart && t && (S.here || t.habit) && smart.t.label === t.label) {
     const o = smart.o;
@@ -159,7 +162,7 @@ async function drawFavs(){
       } catch {}
     }));
   }
-  el.innerHTML = [...favs].sort((a, b) => b[1].at - a[1].at).map(([id, d]) => {
+  el.innerHTML = [...favs].filter(([, d]) => d && typeof d === 'object').sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).map(([id, d]) => {
     const r = d.kind === 'bus' ? S.DB.routeList[d.key] : null;
     const tiles = d.kind === 'mtr' ? lineTiles(d.line) : d.kind === 'lrt' ? lrtTiles(d.route) : tilesFor(r);
     const title = d.kind === 'mtr' ? L('往 ', 'To ') + stopName(d.dest) : L('往 ', 'To ') + nm(d.kind === 'lrt' ? d.dest : r?.dest);

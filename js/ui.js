@@ -100,7 +100,8 @@ window.addEventListener('pageshow', resumeGps);
 window.addEventListener('online', resumeGps);
 
 /* ---------- 收藏 ---------- */
-export const favs = new Map(store.get('favs2', []));
+const safeFavEntries = v => Array.isArray(v) ? v.filter(x => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[1] && typeof x[1] === 'object') : [];
+export const favs = new Map(safeFavEntries(store.get('favs2', [])));
 export const isFav = id => favs.has(id);
 export function toggleFav(id, desc){
   favs.has(id) ? favs.delete(id) : favs.set(id, {...desc, at: Date.now()});
@@ -111,9 +112,22 @@ export function toggleFav(id, desc){
 export const starBtn = (id, label) => `<button class="star" type="button" data-fav="${esc(id)}" aria-pressed="${isFav(id)}" aria-label="${esc((isFav(id) ? L('取消常用：', 'Unpin: ') : L('加入常用：', 'Pin: ')) + label)}">${icon.star(isFav(id))}</button>`;
 
 /* ---------- 常用地點 ---------- */
-export const places = Object.assign({home: null, work: null, custom: []}, store.get('places', {}));
+const safePlacesObj = v => {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const okPt = p => p && typeof p === 'object' && isFinite(+p.lat) && isFinite(+p.lng) ? p : null;
+  return {home: okPt(o.home), work: okPt(o.work), custom: Array.isArray(o.custom) ? o.custom.filter(okPt) : []};
+};
+export const places = safePlacesObj(store.get('places', {}));
 S.places = places;                                 // 出門預留（落樓等𨋢）要用屋企／公司嘅樓層
 export const savePlaces = () => { store.set('places', places); emit('places'); };
+// 雲端同步還原後即時更新記憶體入面嘅收藏同地點（唔使強行 reload 成個 app）
+export function reloadSyncedUI(){
+  favs.clear();
+  for (const [k, v] of safeFavEntries(store.get('favs2', []))) favs.set(k, v);
+  Object.assign(places, safePlacesObj(store.get('places', {})));
+  emit('places');
+  emit('favs');
+}
 
 /* ---------- 返回鍵堆疊（Android 返回鍵 / 瀏覽器返回都會關閉最上層） ---------- */
 const stack = [];
