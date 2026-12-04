@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 39;
+export const APP_VER = 40;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -292,12 +292,39 @@ function freqDay(r, d){
 }
 export const todayFreq = r => freqDay(r, 0);
 const fmtM = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+// 港鐵各綫及輕鐵官方總站頭尾班車參考時間（分鐘，超過 1440 代表翌日凌晨）
+const MTR_HOURS = {
+  AEL: [350, 1488], TCL: [361, 1490], TML: [345, 1495], TKL: [360, 1512], EAL: [330, 1468],
+  SIL: [360, 1505], TWL: [360, 1494], ISL: [360, 1498], KTL: [360, 1495], DRL: [375, 1485]
+};
+const LRT_HOURS = [330, 1490];
 export function serviceInfo(r){
+  if (!r) return null;
   const f = todayFreq(r), td = f.filter(x => x.today);
-  if (!td.length) return null;
-  const first = Math.min(...td.map(x => x.s)), last = Math.max(...td.map(x => x.e ?? x.s)), n = nowM();
-  const cur = f.find(x => x.e != null && x.s <= n && n <= x.e);
-  return {first: fmtM(first), last: fmtM(last), overnight: last >= 1440, hw: cur ? Math.round(cur.hw / 60) : null};
+  if (td.length) {
+    const first = Math.min(...td.map(x => x.s)), last = Math.max(...td.map(x => x.e ?? x.s)), n = nowM();
+    const cur = f.find(x => x.e != null && x.s <= n && n <= x.e);
+    return {first: fmtM(first), last: fmtM(last), firstM: first, lastM: last, overnight: last >= 1440, hw: cur ? Math.round(cur.hw / 60) : null, approx: false};
+  }
+  const co = r.co?.[0];
+  if (co === 'mtr') {
+    const h = MTR_HOURS[r.route] || [355, 1490];
+    return {first: fmtM(h[0]), last: fmtM(h[1]), firstM: h[0], lastM: h[1], overnight: h[1] >= 1440, hw: null, approx: true};
+  }
+  if (co === 'lightRail') {
+    return {first: fmtM(LRT_HOURS[0]), last: fmtM(LRT_HOURS[1]), firstM: LRT_HOURS[0], lastM: LRT_HOURS[1], overnight: true, hw: null, approx: true};
+  }
+  return null;
+}
+// 估算某個車站（seq）嘅頭尾班車時間（按總站開車時間 + 預計車程推算）
+export function stopServiceInfo(r, co, seq = 0){
+  const si = serviceInfo(r);
+  if (!si) return null;
+  const off = seq > 0 ? Math.round(rideMin(r, co, 0, seq)) : 0;
+  const fm = si.firstM + off, lm = si.lastM + off;
+  const n = nowM(), adjN = n < 240 && lm >= 1440 ? n + 1440 : n;
+  const nearLast = lm - adjN >= -5 && lm - adjN <= 20;
+  return {first: fmtM(fm), last: fmtM(lm), overnight: lm >= 1440, approx: si.approx || off > 0, nearLast};
 }
 // 港鐵、輕鐵冇時間表資料：按一般服務時間估算（大約 01:15–05:45 冇車；機場快綫、各綫首尾班車略有不同）
 const RAIL_CLOSE = 75, RAIL_OPEN = 345;

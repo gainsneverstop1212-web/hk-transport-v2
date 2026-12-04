@@ -1,6 +1,6 @@
 // 港住走 · 附近車站
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
-  stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter} from './core.js';
+  stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, setHere, startGps, stopGps, gpsOn, attachPicker, starBtn, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
@@ -411,9 +411,10 @@ function railEntry(g, row){
   return null;
 }
 function rowSheet(g, key, s, cos, list, note){
-  const r = S.DB.routeList[key], st = r.stops[s.co], row = {route: r.route, key};
+  const r = S.DB.routeList[key], st = r.stops[s.co], si = stopServiceInfo(r, s.co, s.seq);
   const opts = st.slice(s.seq + 1).map((id, k) => `<option value="${s.seq + 1 + k}">${esc(stopName(id))}</option>`).join('');
   openSheet(`<div class="sh-head">${tilesFor(r)}<div><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${esc(nm(g.name))} · ${cos.map(coName).join(' + ')}</small></div></div>
+    ${si ? `<p class="sh-hrs${si.nearLast ? ' warn' : ''}">${L('頭班', 'First')} ${si.approx ? '≈' : ''}${si.first} · ${L('尾班', 'Last')} ${si.approx ? '≈' : ''}${si.overnight ? L('翌日 ', 'next day ') : ''}${si.last}${si.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
     <div class="sh-etas">${list.length ? list.slice(0, 3).map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}</small></span>`).join('') : `<span class="none">${esc(note || L('暫無班次', 'No service'))}</span>`}</div>
     <label class="fld"><span>${L('喺邊個站落車？（可以唔揀）', 'Get off at (optional)')}</span><select id="alight"><option value="">${L('未決定', 'Not sure yet')}</option>${opts}</select></label>
     <div class="sh-btns"><button class="btn-y big" id="goTrip" type="button">${icon.door}<span>${L('出門倒數', 'Leave countdown')}</span></button>

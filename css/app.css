@@ -747,6 +747,10 @@ body.mapmode .status{padding:8px 0 6px}
 .sec-h .sec{margin:0}
 .plc-del{padding:0 10px;color:#aaa}
 .plc-del:hover{color:#ff8a80;border-color:#5a2a26}
+/* 頭尾班車時間條（附近彈窗 + 路線車站展開） */
+.sh-hrs,.st-hrs{margin:8px 0 0;font-size:13px;color:#b8b8b8}
+.sh-hrs{padding:6px 10px;background:#1a1a1a;border-left:3px solid var(--yellow)}
+.sh-hrs.warn,.st-hrs.warn{color:#ff9e94;border-color:var(--red)}
 /* 桌面／寬螢幕「路線」頁：左邊全高搜尋結果，右邊固定路線鍵盤，唔再遮住列表 */
 @media (min-width:780px){
   #v-route:not(.picking) .route-shell{max-width:960px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}

@@ -1,6 +1,6 @@
 // 港住走 · 路線搜尋 + 路線詳情
 import {S, $, esc, store, L, nm, doorMin, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
-  dist, walkMin, serviceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin} from './core.js';
+  dist, walkMin, serviceInfo, stopServiceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {openPage, starBtn, toggleFav, isFav, on, openSheet, closeSheet, addLayer, back} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
@@ -301,12 +301,12 @@ export function openRoute(key, focusStop, extraKeys){
       ${tilesFor(r)}<div class="pg-t"><b>${rail ? esc(title) : `${L('往', 'To')} ${esc(nm(r.dest))}`}</b><small>${rail ? `${L('往', 'To')} ${esc(nm(r.dest))} · ${stops.length} ${L('個站', 'stops')}` : `${L('由 ', 'From ')}${esc(nm(r.orig))} · ${allCos.map(coName).join(' + ')}`}</small></div></header>
     ${rail ? `<div class="rail-band"><div class="wrap">
       <div class="rb-dirs" role="group" aria-label="${L('方向', 'Direction')}">${(() => { const dup = dupDest(sibs); return sibs.map(([k, x]) => `<button type="button" data-dir="${esc(k)}" aria-pressed="${k === key}"><small>${dup(x) ? L(`由 ${esc(nm(x.orig))} 往`, `From ${esc(nm(x.orig))} to`) : L('往', 'To')}</small>${esc(nm(x.dest))}</button>`).join(''); })()}</div>
-      <div class="rb-facts"><span><b>${stops.length}</b>${L(' 個站', ' stops')}</span><span><b>${endMin(r, co)}</b>${L(' 分鐘全程', ' min end to end')}</span>${si ? `<span><b>${si.first}</b>${L(' 首班', ' first')}</span><span><b>${si.last}</b>${L(' 尾班', ' last')}</span>` : ''}${si?.hw ? `<span><b>${si.hw}</b>${L(' 分鐘一班', ' min apart')}</span>` : ''}</div>
+      <div class="rb-facts"><span><b>${stops.length}</b>${L(' 個站', ' stops')}</span><span><b>${endMin(r, co)}</b>${L(' 分鐘全程', ' min end to end')}</span>${si ? `<span><b>${si.approx ? '≈' : ''}${si.first}</b>${L(' 頭班', ' first')}</span><span><b>${si.approx ? '≈' : ''}${si.overnight ? L('翌日 ', '+1 ') : ''}${si.last}</b>${L(' 尾班', ' last')}</span>` : ''}${si?.hw ? `<span><b>${si.hw}</b>${L(' 分鐘一班', ' min apart')}</span>` : ''}</div>
     </div></div>` : ''}
     <div class="wrap">
       <div class="facts">
         ${!rail && opp ? `<button class="chip" type="button" data-opp="${esc(opp[0])}">⇄ ${L('對頭線', 'Reverse')}</button>` : ''}
-        ${!rail && si ? `<span class="fact">${L('今日 ', 'Today ')}${si.first}–${si.overnight ? L('翌日 ', 'next day ') : ''}${si.last}</span>` : ''}
+        ${!rail && si ? `<span class="fact">${L('頭班 ', 'First ')}${si.first} · ${L('尾班 ', 'Last ')}${si.overnight ? L('翌日 ', 'next day ') : ''}${si.last}</span>` : ''}
         ${!rail && si?.hw ? `<span class="fact">${L(`而家約 ${si.hw} 分鐘一班`, `Every ~${si.hw} min now`)}</span>` : ''}
         ${!rail && r.jt ? `<span class="fact">${L(`全程約 ${r.jt} 分鐘`, `~${r.jt} min end to end`)}</span>` : ''}
         ${String(r.serviceType) !== '1' ? `<span class="fact warn">${L('特別班次', 'Special service')}</span>` : ''}
@@ -357,10 +357,11 @@ export function openRoute(key, focusStop, extraKeys){
     list.innerHTML = stops.map((id, i) => {
       const f = rail ? railFare(i) : adjustFare(fareAt(r, i), co, r.route), c = cum(i), isSel = i === sel;
       const {fid} = favSpec(id, i), bd = rail ? badges.get(id) : '';
+      const stSi = isSel ? stopServiceInfo(r, co, i) : null;
       return `<li class="${isSel ? 'open' : ''}${i === board ? ' board' : ''}${i === alight ? ' alight' : ''}${bd ? ' xfer' : ''}${i === nearest && S.here ? ' near' : ''}" data-i="${i}">
         <button class="st-btn" type="button" aria-expanded="${isSel}"><span class="st-n">${rail ? '' : i + 1}</span><span class="st-name">${esc(stopName(id))}${rail && other(id) ? `<small class="st-en">${esc(other(id))}</small>` : ''}${bd ? `<span class="xbs">${bd}</span>` : ''}</span>
         <span class="st-m">${i === board ? `<em class="tag y">${L('上車', 'Board')}</em>` : i === alight ? `<em class="tag w">${L('落車', 'Alight')}</em>` : c != null ? `+${c}′` : i === nearest && S.here && rail ? `<em class="tag n">${L('最近', 'Near')}</em>` : ''}${f != null && (rail || i < stops.length - 1) ? `<small>${money(f)}</small>` : ''}</span></button>
-        ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>
+        ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>${stSi ? `<p class="st-hrs${stSi.nearLast ? ' warn' : ''}">${L('此站頭班', 'First here')} ${stSi.approx ? '≈' : ''}${stSi.first} · ${L('尾班', 'Last')} ${stSi.approx ? '≈' : ''}${stSi.overnight ? L('翌日 ', 'next day ') : ''}${stSi.last}${stSi.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
           <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="btn-y sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-d sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}${starBtn(fid, r.route + ' ' + stopName(id))}</div></div>` : ''}
       </li>`;
     }).join('');
