@@ -4,12 +4,14 @@ import {on, favs} from './ui.js';
 
 let items = null, at = 0, q = '';
 export function initNews(){
+  try { q = sessionStorage.getItem('hkgo:newsQ') || ''; } catch {}
   $('v-news').innerHTML = `<div class="wrap"><h1 class="vh">${L('交通消息', 'Traffic news')}</h1>
     <div class="search">${'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="m15 15 6 6" stroke="currentColor" stroke-width="2.4"/></svg>'}<input id="newsQ" type="search" placeholder="${L('篩選：路線號碼、地區、渡輪…', 'Filter: route, district, ferry…')}" aria-label="${L('篩選', 'Filter')}"></div>
     <div id="newsL"><p class="loading">${L('載入中…', 'Loading…')}</p></div>
     <p class="hint">${L('資料來源：運輸署特別交通消息。港鐵延誤會喺附近頁嘅港鐵站顯示。', 'Source: Transport Department special traffic news. MTR delays show on station rows.')}</p></div>`;
-  $('newsQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
-  on('tab', t => { if (t === 'news' && Date.now() - at > 120000) load(); });
+  if (q) $('newsQ').value = q;
+  $('newsQ').oninput = e => { q = e.target.value.trim().toLowerCase(); try { sessionStorage.setItem('hkgo:newsQ', q); } catch {} draw(); };
+  on('tab', t => { if (t === 'news' && (!items || Date.now() - at > 120000)) load(); });
 }
 // 運輸署特別交通消息（路線出事通知都用呢個）
 export async function fetchNews(){

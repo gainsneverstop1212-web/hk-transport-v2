@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 26;
+export const APP_VER = 27;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -202,7 +202,16 @@ export function liftTime(floor, lift, peak = isLiftPeak()){
 const HIGH = /邨|苑|城|花園|大廈|中心|廣場|閣|樓|園|court|garden|tower|plaza|cent(re|er)|estate|mansion|building|house(?=.*(estate|court))/i;
 const LOW = /村屋|丁屋|村(?!.*[邨苑])|village|cottage|鄉/i;
 const WALKUP = /唐樓|walk-?up/i;
+const STATION = /(?:站|總站|轉車站|碼頭)(?:\s*[（(].*[)）])?$|\b(?:station|stn|terminus|interchange|pier)\b/i;
 const OUTDOOR = /公園|泳灘|海濱|長廊|郊野|山頂|碼頭|球場|運動場|park\b|beach|promenade|pier/i;
+// 港鐵主要轉車站站內步行分鐘（同站唔同綫）：深層／長通道站比跨月台站耐好多
+export const MTR_XFER = {
+  HOM: 4, ADM: 4, MEF: 5, HUH: 3, CEN: 5, HOK: 5, TST: 6, ETS: 6, QUB: 4,
+  NAC: 3, KOT: 3, DIH: 3, SHW: 3, KOW: 3, SWH: 2, TAW: 2,
+  MOK: 1, PRE: 1, YMT: 1, NOP: 1, YAT: 1, TIK: 1, LAK: 1, TKO: 1
+};
+export const mtrXferMin = id => MTR_XFER[id] ?? 2;
+export const isAirportBus = r => !!r && /^(?:A|NA)\d/.test(r.route || '') && r.co?.some(c => c === 'ctb' || c === 'kmb' || c === 'nlb');
 // 出門要幾耐（分鐘）同原因。由車站／港鐵站出發 = 0
 let doorMemo = {k: '', t: 0, v: null};
 export function doorInfo(from){
@@ -214,14 +223,15 @@ export function doorInfo(from){
   return v;
 }
 function doorCalc(from){
+  const gps = from.mode === 'gps' || (from.here && S.here?.mode === 'gps');
+  const name = gps ? '' : (from.label || '') + ' ' + (from.name?.zh || '') + ' ' + (from.name?.en || '');
+  if (STATION.test(name)) return {min: 0, why: ''};
   if (S.set.doorMode === 'manual') return {min: S.set.door ?? 3, why: L('你嘅設定', 'your setting')};
   const peak = isLiftPeak();
   // 屋企、公司、常用地點填咗樓層：用樓層計（最準）
   const P = S.places || {};
   for (const p of [P.home, P.work, ...(P.custom || [])]) if (p && p.floor != null && p.floor !== '' && p.lat != null && dist(p, from) < 120) return liftTime(p.floor, p.lift, peak);
   // 地方名：村屋低矮、屋苑大廈高
-  const gps = from.mode === 'gps' || (from.here && S.here?.mode === 'gps');
-  const name = gps ? '' : (from.label || '') + ' ' + (from.name?.zh || '') + ' ' + (from.name?.en || '');
   if (OUTDOOR.test(name)) return {min: 0, why: L('戶外地方', 'outdoors')};
   if (LOW.test(name)) return {min: 1, why: L('村屋／低矮樓宇', 'low-rise / village house')};
   if (WALKUP.test(name)) return {min: 2, why: L('唐樓行樓梯', 'walk-up building')};

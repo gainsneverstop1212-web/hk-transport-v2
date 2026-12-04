@@ -33,7 +33,7 @@ export function initNearby(){
   $('gpsBtn').onclick = startGps;
   attachPicker($('nq'), $('nres'), p => { stopGps(); setHere({...p, mode: 'manual'}); }, {places: true, saved: true});
   $('chips').innerHTML = PRESETS.filter(([c]) => S.DB.stopList[c]).map(([c, zh, en]) => `<button class="chip" type="button" data-c="${c}">${L(zh, en)}</button>`).join('');
-  $('chips').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const s = stopLoc(b.dataset.c); stopGps(); setHere({lat: s.lat, lng: s.lng, label: b.textContent + L('站', ' Stn'), mode: 'manual'}); };
+  $('chips').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const s = stopLoc(b.dataset.c); stopGps(); setHere({lat: s.lat, lng: s.lng, label: b.textContent + L('站', ' Stn'), mode: 'manual', kind: 'stop', noDoor: true}); };
   // 範圍揀選放咗入狀態列（省位）；用事件委派，因為狀態列會重畫
   $('nstatus').addEventListener('change', e => { if (e.target.id !== 'rad') return; S.set.radius = e.target.value === 'auto' ? 'auto' : +e.target.value; store.set('settings', S.set); makeGroups(); });
   $('nstatus').addEventListener('click', e => {
@@ -68,9 +68,8 @@ function paintCtrl(){
 }
 function paintLoc(){
   const h = S.here;
-  $('chips').hidden = !!h;                       // 定咗位就收埋預設地點，畫面騰出位畀到站板
   $('v-near').classList.toggle('located', !!h);
-  if (!h) return;
+  if (!h) { for (const b of $('chips').children) b.setAttribute('aria-pressed', 'false'); return; }
   $('locName').textContent = h.label;
   $('locSub').textContent = h.mode === 'gps' ? L(`GPS 定位 · 誤差約 ±${Math.round(h.acc || 0)} 米`, `GPS · ±${Math.round(h.acc || 0)} m`) : L('手動揀選 · 撳「定位」改用你嘅位置', 'Picked manually · tap Locate for GPS');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(h.mode === 'manual' && h.label === b.textContent + L('站', ' Stn')));
@@ -186,14 +185,15 @@ function etaCell(row, key){
   return big + (small ? `<small>${esc(small)}</small>` : '');
 }
 function advice(row, walk){
-  walk += doorMin(S.here);                       // 落樓 + 等𨋢
+  const door = doorMin(S.here), total = walk + door;     // 落樓 + 等𨋢
   const list = live(row);
   if (!list.length || mins(list[0].t) >= 60) return '';
-  const ok = list.find(e => mins(e.t) >= walk);
-  if (!ok) return `<span class="adv late">${L(`出門要 ${walk} 分鐘，趕唔切`, `${walk} min to get there — can't make it`)}</span>`;
-  const left = mins(ok.t) - walk;
+  const doorNote = door > 0 ? L(`（含落樓 ${door} 分）`, ` (+${door}m lift)`) : '';
+  const ok = list.find(e => mins(e.t) >= total);
+  if (!ok) return `<span class="adv late">${L(`出門要 ${total} 分鐘${doorNote}，趕唔切`, `${total} min to get there${doorNote} — can't make it`)}</span>`;
+  const left = mins(ok.t) - total;
   const txt = left <= 0 ? L('而家出門', 'Leave now') : L(`${left} 分鐘後出門`, `leave in ${left} min`);
-  return `<span class="adv go">${ok !== list[0] ? L('呢班趕唔切，搭下一班：', 'Missed this one · next: ') : ''}${txt}</span>`;
+  return `<span class="adv go">${ok !== list[0] ? L('呢班趕唔切，搭下一班：', 'Missed this one · next: ') : ''}${txt}${door > 0 ? `<small class="adv-note">${doorNote}</small>` : ''}</span>`;
 }
 function rowHtml(g, row){
   let rt, sub, fid, label;
@@ -254,7 +254,7 @@ export function render(){
   let h = `<div class="status"><div class="st-l"><b>${n ? L(`${effR} 米內 ${n} 個站`, `${n} stops · ${effR} m`) : L(`${effR} 米內冇車站`, `No stops within ${effR} m`)}</b><span>${lastFetch ? (S.online ? L('更新 ', 'Updated ') + hhmm(lastFetch) + L(' · 每 30 秒', ' · every 30 s') : L('離線 · 顯示 ', 'Offline · ') + (S.lastOk ? hhmm(S.lastOk) : '') + L(' 嘅資料', ' data')) : ''}</span></div>${radSel}</div>`;
   if (note) h = h.replace('<span>', `<span class="wide">${esc(note)}</span><span>`);
   if (S.here.mode === 'gps' && S.here.acc > 50) h += `<div class="notice gpsn"><p>${L(`定位誤差 ±${Math.round(S.here.acc)} 米，車站可能唔準`, `Accuracy ±${Math.round(S.here.acc)} m — stops may be off`)}${S.here.acc > 800 ? `<br><small>${L('誤差咁大，多數係手機冇開「精確位置」：iPhone 去 設定 → 私隱與保安 → 定位服務 → Safari 網站 → 開「精確位置」；Android 去 設定 → 位置 → 開「Google 定位準確度」。', 'This usually means Precise Location is off: iPhone Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.')}</small>` : ''}</p><div><button class="btn-d sm" data-fix="map" type="button">${L('地圖揀位置', 'Pick on map')}</button><button class="btn-d sm" data-fix="search" type="button">${L('搜尋', 'Search')}</button></div></div>`;
-  if (groups.some(g => [...g.rows.values()].some(r => live(r)[0]?.sched))) h += `<p class="legend"><span class="lg-s">05</span>${L('灰色數字 = 時間表班次，唔係實時位置', 'Grey digits = timetable, not live')}</p>`;
+  if (mode !== 'map' && groups.some(g => [...g.rows.values()].some(r => live(r)[0]?.sched))) h += `<p class="legend"><span class="lg-s">05</span>${L('灰色數字 = 時間表班次，唔係實時位置', 'Grey digits = timetable, not live')}</p>`;
   if (document.activeElement?.id !== 'rad') st.innerHTML = h;     // 用家揀緊範圍就唔好重畫
   $('nmap').hidden = mode !== 'map';
   // 地圖模式：收埋下面嘅車站列表（撳圖釘先跳去列表），地圖填滿畫面，唔使喺地圖上面碌頁面

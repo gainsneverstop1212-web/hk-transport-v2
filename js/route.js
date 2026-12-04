@@ -12,24 +12,38 @@ const PICK = new Set(['mtr', 'lrt', 'ferry']);              // 呢幾類直接�
 const TYPED = co => co !== 'mtr' && !FERRY.has(co);          // 鍵盤只搜尋巴士、小巴、輕鐵號碼
 let q = '', filt = 'all';
 const natural = (a, b) => a.localeCompare(b, 'en', {numeric: true});
+const saveRouteState = () => { try { sessionStorage.setItem('hkgo:routeState', JSON.stringify({q, filt})); } catch {} };
 
 export function initRoute(){
+  try {
+    const st = JSON.parse(sessionStorage.getItem('hkgo:routeState') || 'null');
+    if (st) { q = String(st.q || '').slice(0, 6); if (FILTERS.some(x => x[0] === st.filt)) filt = st.filt; }
+  } catch {}
   const v = $('v-route');
-  v.innerHTML = `<div class="wrap">
-    <div class="chips" id="rFilt">${FILTERS.map(([k, zh, en]) => `<button class="chip" type="button" data-f="${k}">${L(zh, en)}</button>`).join('')}</div>
-    <div class="rq" id="rq"><div class="rq-disp" id="rqDisp" aria-live="polite"></div><button class="btn-d sm rq-show" id="rqKb" type="button">${L('鍵盤', 'Keypad')}</button><button class="btn-d sm" id="rqClr" type="button">${L('清除', 'Clear')}</button></div>
-    <div id="rList" class="rlist"></div></div>
-    <div class="keypad" id="keypad" aria-label="${L('路線鍵盤', 'Route keypad')}"><div class="kp-num"></div><div class="kp-let"></div></div>`;
-  $('rFilt').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filt = b.dataset.f; draw(); window.scrollTo(0, 0); };
-  $('rqClr').onclick = () => { q = ''; showKp(); draw(); };
-  // 鍵盤收埋／再出現：碌落去睇長清單時唔好遮住一半畫面
-  const showKp = () => v.classList.remove('kp-hide');
-  $('rqKb').onclick = showKp; $('rqDisp').onclick = showKp;
+  v.innerHTML = `<div class="wrap route-shell">
+    <div class="route-main">
+      <div class="chips" id="rFilt">${FILTERS.map(([k, zh, en]) => `<button class="chip" type="button" data-f="${k}">${L(zh, en)}</button>`).join('')}</div>
+      <div class="rq" id="rq"><div class="rq-disp" id="rqDisp" aria-live="polite"></div><button class="btn-d sm rq-show" id="rqKb" type="button">${L('收起鍵盤', 'Hide keypad')}</button><button class="btn-d sm" id="rqClr" type="button">${L('清除', 'Clear')}</button></div>
+      <div id="rList" class="rlist"></div>
+    </div>
+    <div class="keypad" id="keypad" aria-label="${L('路線鍵盤', 'Route keypad')}"><div class="kp-num"></div><div class="kp-let"></div></div>
+  </div>`;
+  const syncKbBtn = () => {
+    const hidden = v.classList.contains('kp-hide');
+    $('rqKb').textContent = hidden ? L('鍵盤', 'Keypad') : L('收起鍵盤', 'Hide keypad');
+    $('rqKb').setAttribute('aria-expanded', String(!hidden));
+  };
+  const showKp = () => { v.classList.remove('kp-hide'); syncKbBtn(); };
+  const toggleKp = () => { v.classList.toggle('kp-hide'); syncKbBtn(); };
+  $('rFilt').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filt = b.dataset.f; saveRouteState(); draw(); window.scrollTo(0, 0); };
+  $('rqClr').onclick = () => { q = ''; saveRouteState(); showKp(); draw(); };
+  $('rqKb').onclick = toggleKp; $('rqDisp').onclick = showKp;
+  syncKbBtn();
   let lastY = 0;
   window.addEventListener('scroll', () => {
-    if (v.hidden) return;
+    if (v.hidden || innerWidth >= 780) return;
     const y = window.scrollY;
-    if (y > 40 && y > lastY + 4) v.classList.add('kp-hide');
+    if (y > 40 && y > lastY + 4) { v.classList.add('kp-hide'); syncKbBtn(); }
     else if (y < 12) showKp();
     lastY = y;
   }, {passive: true});
@@ -37,11 +51,26 @@ export function initRoute(){
     const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return;
     const k = b.dataset.k;
     q = k === 'del' ? q.slice(0, -1) : (q + k).slice(0, 6);
+    saveRouteState();
     draw();
   };
+  // 桌面版支援直接用實體鍵盤打路線號碼（0-9、A-Z、Backspace、Escape）
+  window.addEventListener('keydown', e => {
+    if (v.hidden || PICK.has(filt) || document.body.classList.contains('paged') || document.body.classList.contains('tripping')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'Backspace') { if (q) { e.preventDefault(); q = q.slice(0, -1); saveRouteState(); draw(); } return; }
+    if (e.key === 'Escape') { if (q) { e.preventDefault(); q = ''; saveRouteState(); draw(); } return; }
+    if (/^[0-9a-zA-Z]$/.test(e.key)) {
+      const k = e.key.toUpperCase();
+      const btn = $('keypad').querySelector(`button[data-k="${CSS.escape(k)}"]:not(:disabled)`);
+      if (btn) { e.preventDefault(); q = (q + k).slice(0, 6); saveRouteState(); draw(); }
+    }
+  });
   $('rList').onclick = e => {
     const j = e.target.closest('[data-jump]');
-    if (j) { filt = j.dataset.jump; draw(); setTimeout(() => document.getElementById('ln-' + j.dataset.line)?.scrollIntoView({block: 'start', behavior: 'smooth'}), 40); return; }
+    if (j) { filt = j.dataset.jump; saveRouteState(); draw(); setTimeout(() => document.getElementById('ln-' + j.dataset.line)?.scrollIntoView({block: 'start', behavior: 'smooth'}), 40); return; }
     const ns = e.target.closest('[data-sta]');
     if (ns) { stationSheet(ns.dataset.sta, ns.dataset.co); return; }
     const b = e.target.closest('[data-key]'); if (b) openRoute(b.dataset.key);
@@ -166,14 +195,25 @@ function draw(){
   // 次序：號碼完全一樣排先 → 號碼 → 專營巴士（九巴、城巴）先過小巴 → 正常班先過特別班
   const RANK = {kmb: 0, ctb: 0, nlb: 1, lrtfeeder: 1, gmb: 2}, rk = r => RANK[r.co[0]] ?? 3, ex = r => r.route.toUpperCase() === q ? 0 : 1;
   keys.sort((a, b) => { const A = S.DB.routeList[a], B = S.DB.routeList[b]; return ex(A) - ex(B) || natural(A.route, B.route) || rk(A) - rk(B) || String(A.serviceType).localeCompare(String(B.serviceType)); });
-  list.innerHTML = keys.slice(0, 80).map(itemHtml).join('') || `<p class="hint">${L('冇呢條路線', 'No such route')}</p>`;
+  // 合併聯營重複路線（例如九巴「觀塘(裕民坊)」同城巴「觀塘 (裕民坊)」只係差個空格）
+  const merged = [], bySig = new Map();
+  for (const k of keys) {
+    const r = S.DB.routeList[k];
+    const sig = `${r.route.toUpperCase()}|${norm(r.orig?.zh)}|${norm(r.dest?.zh)}|${r.serviceType}`;
+    const hit = bySig.get(sig);
+    if (hit) { for (const c of r.co) if (!hit.cos.includes(c)) hit.cos.push(c); continue; }
+    const item = {k, cos: [...r.co]};
+    bySig.set(sig, item);
+    merged.push(item);
+  }
+  list.innerHTML = merged.slice(0, 80).map(x => itemHtml(x.k, x.cos)).join('') || `<p class="hint">${L('冇呢條路線', 'No such route')}</p>`;
 }
-function itemHtml(k){
+function itemHtml(k, cos){
   const r = S.DB.routeList[k];
   const special = String(r.serviceType) !== '1' ? `<em>${L('特別班', 'Special')}</em>` : '';
   return `<button class="ritem" type="button" data-key="${esc(k)}">${tilesFor(r)}
     <span class="ri-t"><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${L('由 ', 'From ')}${esc(nm(r.orig))}</small></span>
-    <span class="ri-c">${r.co.map(coTag).join(' ')}${special}</span></button>`;
+    <span class="ri-c">${(cos || r.co).map(coTag).join(' ')}${special}</span></button>`;
 }
 
 /* ---------- 車站到站板（港鐵／輕鐵） ---------- */

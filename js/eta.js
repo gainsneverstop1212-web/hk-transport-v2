@@ -2,17 +2,28 @@
 import {S, T, L, FERRY, nextDepartures, now, syncClock} from './core.js';
 
 let active = 0; const queue = [];
-export function J(url, opt){
+export function J(url, opt, tries = 2){
   return new Promise((res, rej) => {
-    const run = () => {
-      active++;
-      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
-      fetch(url, {cache: 'no-store', signal: ctl.signal, ...opt})
-        .then(r => { if (!r.ok) throw new Error(r.status); S.online = true; S.lastOk = Date.now(); return r.json(); })
-        .then(res, e => { if (!navigator.onLine) S.online = false; rej(e); })
-        .finally(() => { clearTimeout(to); active--; if (queue.length) queue.shift()(); });
+    const attempt = left => {
+      const run = () => {
+        active++;
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+        fetch(url, {cache: 'no-store', signal: ctl.signal, ...opt})
+          .then(r => { if (!r.ok) { const err = new Error(r.status); err.http = r.status; throw err; } S.online = true; S.lastOk = Date.now(); return r.json(); })
+          .then(res, e => {
+            if (!navigator.onLine) S.online = false;
+            // 政府 API 偶然 ERR_CONNECTION_CLOSED：非 4xx 錯誤自動重試 1 次，免得成條港鐵／巴士線消失
+            if (left > 1 && navigator.onLine && !(e.http >= 400 && e.http < 500)) {
+              setTimeout(() => attempt(left - 1), 350);
+              return;
+            }
+            rej(e);
+          })
+          .finally(() => { clearTimeout(to); active--; if (queue.length) queue.shift()(); });
+      };
+      active < 8 ? run() : queue.push(run);
     };
-    active < 8 ? run() : queue.push(run);
+    attempt(tries);
   });
 }
 export const cycle = () => new Map();

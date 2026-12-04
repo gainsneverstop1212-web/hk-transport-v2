@@ -7,8 +7,8 @@
 :root{
   color-scheme:dark;
   --yellow:#ffc917;--ink:#111;--panel:#2a2a2a;--flap:#1f1f1f;--white:#fff;--grey:#9d9d9d;--red:#ff5a4e;--line:#2c2c2c;
-  --disp:"Barlow Condensed","Noto Sans TC","Arial Narrow",sans-serif;
-  --body:Barlow,"Noto Sans TC","Helvetica Neue",Arial,sans-serif;
+  --disp:"Barlow Condensed","Noto Sans HK","Noto Sans TC","PingFang HK","Arial Narrow",sans-serif;
+  --body:Barlow,"Noto Sans HK","Noto Sans TC","PingFang HK","Helvetica Neue",Arial,sans-serif;
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
   --tabs:64px;
 }
@@ -234,8 +234,8 @@ details.more[open]>summary::before{content:"－ "}
 /* 碌落去睇路線：鍵盤自動收埋喺底部選單後面；撳號碼格或者碌返上頂就再出現 */
 #v-route.kp-hide .keypad{transform:translateY(calc(100% + 4px))}
 #v-route.kp-hide{padding-bottom:32px}
-.rq-show{display:none}
-#v-route.kp-hide .rq-show{display:inline-flex}
+.rq-show{display:inline-flex}
+#v-route.kp-hide .rq-show{border-color:var(--yellow);color:var(--yellow)}
 .kp-num{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .kp-let{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;align-content:start;max-height:224px;overflow:auto}
 .keypad button{height:50px;border:0;background:#222;font:700 24px/1 var(--disp);color:#fff;border-radius:3px}
@@ -717,5 +717,27 @@ body.bigtext .star{width:48px;height:48px}
 .rmap.full{position:fixed;inset:0;z-index:90;height:auto;margin:0;border:0;touch-action:none}
 .rmap.full.leaflet-container{touch-action:none}
 .rmap.full .map-hint{top:calc(12px + var(--st));bottom:auto;font-size:15px;padding:10px 16px}
-/* 附近頁地圖模式：唔顯示頁底版權字，畫面唔使碌 */
+/* 附近頁地圖模式：唔顯示頁底版權字，壓縮頂欄俾地圖更大空間 */
 body.mapmode #foot{display:none}
+body.mapmode .where .wrap{padding-block:8px;gap:8px}
+body.mapmode .loc-sub,body.mapmode #chips{display:none}
+body.mapmode .status{padding:8px 0 6px}
+/* 已定位時保留精簡版常用地點列，一撳即轉區 */
+.located #chips{gap:6px;padding-bottom:0}
+.located #chips .chip{height:32px;padding:0 11px;font-size:14px;border-color:#2f2f2f;color:#ccc}
+.located #chips .chip[aria-pressed=true]{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+/* 出門提示嘅落樓備註 */
+.adv-note{font-weight:400;opacity:.8;margin-left:3px}
+/* 規劃頁附加選項列（點計？ + 避開機場線） */
+.p-opts{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap}
+.p-opts .pinfo{margin:0;flex:1 1 200px}
+.chip.sm{height:32px;padding:0 11px;font-size:13px}
+.chip.sm[aria-pressed=true]{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+/* 桌面／寬螢幕「路線」頁：左邊全高搜尋結果，右邊固定路線鍵盤，唔再遮住列表 */
+@media (min-width:780px){
+  #v-route:not(.picking) .route-shell{max-width:960px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+  #v-route:not(.picking){padding-bottom:32px}
+  #v-route:not(.picking) .keypad{position:sticky;top:72px;left:auto;right:auto;bottom:auto;padding:12px;border:1px solid #2a2a2a;background:#141414;transform:none!important}
+  #v-route:not(.picking).kp-hide .keypad{display:none}
+  #v-route:not(.picking).kp-hide .route-shell{grid-template-columns:minmax(0,1fr);max-width:760px}
+}
