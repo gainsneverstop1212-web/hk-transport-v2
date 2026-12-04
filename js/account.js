@@ -16,7 +16,8 @@ const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
-const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain || location.hostname.endsWith('.web.app') && FIREBASE_CONFIG?.authDomain?.startsWith(location.hostname.replace(/\.web\.app$/, '.'));
+const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain || (location.hostname.endsWith('.web.app') && FIREBASE_CONFIG?.authDomain?.startsWith(location.hostname.replace(/\.web\.app$/, '.')));
+const isMobileOrPwa = () => window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches || /iP(hone|ad|od)|Android/i.test(navigator.userAgent);
 
 function validSyncValue(k, raw){
   if (typeof raw !== 'string') return false;
@@ -50,9 +51,13 @@ async function backend(){
       checkRedirect: () => A.getRedirectResult(auth).catch(() => null),
       signIn: kind => {
         const p = makeProvider(kind);
-        // 現代 Safari / Chrome 有第三方程儲存隔離（Storage Partitioning）：
-        // 喺 github.io 用 firebaseapp.com 做 signInWithRedirect 一定會出「missing initial state」！
-        // 所以跨網域（例如 github.io）一律只用同步 signInWithPopup；只有同網域（例如 Firebase Hosting）先用 redirect 後備。
+        // 同源（Firebase Hosting：rushing-hk-82c6e.web.app）：完全冇第三方儲存隔離，
+        // 手機／PWA 直接用 signInWithRedirect（唔怕 Safari 預設「阻擋彈出式視窗」）；電腦用同步彈窗＋跳轉後備。
+        if (isSameAuthOrigin() && isMobileOrPwa()) {
+          store.set('acctSeen', true, true);
+          return A.signInWithRedirect(auth, p).then(() => null);
+        }
+        // 跨網域（github.io）：絕唔用 cross-origin redirect（會出 missing initial state），一律用同步彈窗。
         return A.signInWithPopup(auth, p).then(r => r.user, err => {
           const c = err?.code || '';
           if (isSameAuthOrigin() && /popup-blocked|operation-not-supported/.test(c)) {
