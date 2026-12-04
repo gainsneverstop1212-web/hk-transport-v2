@@ -16,7 +16,7 @@ const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
-const isStandalonePwa = () => window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain || location.hostname.endsWith('.web.app') && FIREBASE_CONFIG?.authDomain?.startsWith(location.hostname.replace(/\.web\.app$/, '.'));
 
 function validSyncValue(k, raw){
   if (typeof raw !== 'string') return false;
@@ -48,15 +48,12 @@ async function backend(){
       checkRedirect: () => A.getRedirectResult(auth).catch(() => null),
       signIn: kind => {
         const p = makeProvider(kind);
-        // iOS 加至主畫面 PWA 唔支援彈出視窗登入，直接用跳轉登入
-        if (isStandalonePwa()) {
-          store.set('acctSeen', true, true);
-          return A.signInWithRedirect(auth, p).then(() => null);
-        }
-        // 必須喺同步 click 事件內直接呼叫 signInWithPopup（中間唔可以有 await），否則手機 Safari 會切斷 window.opener，揀完 Google 帳戶就會卡死
+        // 現代 Safari / Chrome 有第三方程儲存隔離（Storage Partitioning）：
+        // 喺 github.io 用 firebaseapp.com 做 signInWithRedirect 一定會出「missing initial state」！
+        // 所以跨網域（例如 github.io）一律只用同步 signInWithPopup；只有同網域（例如 Firebase Hosting）先用 redirect 後備。
         return A.signInWithPopup(auth, p).then(r => r.user, err => {
           const c = err?.code || '';
-          if (/popup-blocked|operation-not-supported/.test(c)) {
+          if (isSameAuthOrigin() && /popup-blocked|operation-not-supported/.test(c)) {
             store.set('acctSeen', true, true);
             return A.signInWithRedirect(auth, p).then(() => null);
           }
