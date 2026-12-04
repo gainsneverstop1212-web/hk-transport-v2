@@ -1,6 +1,6 @@
 // 港住走 · 附近車站
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
-  stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo} from './core.js';
+  stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo, isSpecialSvc} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, setHere, startGps, stopGps, gpsOn, attachPicker, starBtn, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
@@ -143,7 +143,10 @@ function makeGroups(){
       let row = g.rows.get(rk);
       if (!row) { row = {kind: 'bus', key: e.key, co: e.co, cos: new Set(), route: r.route, dest: r.dest, etas: [], note: '', srcs: []}; g.rows.set(rk, row); }
       row.cos.add(e.co);
-      if (!row.srcs.some(x => x.co === e.co && x.stop === id)) row.srcs.push({co: e.co, stop: id, seq: e.seq, key: e.key});
+      // 要連 key 一齊比較：小巴 43 正常班次同早上班次喺同一個站（同一個 stop id），漏咗就睇唔到早上班次嘅到站時間
+      if (!row.srcs.some(x => x.co === e.co && x.stop === id && x.key === e.key)) row.srcs.push({co: e.co, stop: id, seq: e.seq, key: e.key});
+      // 撳入路線詳情時打開正常班次，唔好打開咗特別班
+      if (isSpecialSvc(S.DB.routeList[row.key]) && !isSpecialSvc(r)) row.key = e.key;
     }
   }
   groups = gs; lastFetch = 0;
@@ -160,7 +163,8 @@ async function loadGroup(g, memo){
     row.note = ok.map(x => x.note).find(Boolean) || '';
     // 冇實時班次（例如半夜）：按時間表講下一班幾點，清楚標明係時間表
     if (!row.etas.length && ok.length) {
-      const r = S.DB.routeList[row.key], s0 = row.srcs[0], t = nextDepAfter(r, s0.co, s0.seq, now());
+      // 同一行可能合併咗幾款班次（例如小巴 43 早上班次 06:00 開、正常班次 09:00 先開）：要攞最早嗰班
+      const t = row.srcs.map(s => nextDepAfter(S.DB.routeList[s.key || row.key], s.co, s.seq, now())).filter(x => x != null).sort((a, b) => a - b)[0];
       if (t && t - now() < 90 * 60000) row.etas = [{t, sched: true, tt: true}];
       else if (t && t - now() < 16 * 3600e3) row.note = L(`下一班 ${hhmm(t)}（時間表）`, `Next ${hhmm(t)} (timetable)`);
     }

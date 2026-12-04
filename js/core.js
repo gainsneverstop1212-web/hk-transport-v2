@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 47;
+export const APP_VER = 48;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -434,6 +434,90 @@ export function nextDepAfter(r, co, seq, t){
     if (best != null) return best;
   }
   return null;
+}
+/* ---------- 專線小巴：同一條線嘅唔同班次（例如屯門 43 早上 06:00–09:00 唔經嘉和里山路） ---------- */
+// 小巴資料嘅 serviceType 只係政府 route_id 嘅次序，唔代表「特別班」：要同「同號碼、同起終點」嘅兄弟班次比較先知邊款係特別班
+const vNorm = s => String(s || '').replace(/[\s()（）,，.\-]/g, '').toLowerCase();
+const vSig = r => r.route + '|' + vNorm(r.orig?.zh) + '|' + vNorm(r.dest?.zh);
+let varIdx = null, varDb = null;
+function variantIndex(){
+  if (varIdx && varDb === S.DB) return varIdx;
+  varDb = S.DB; varIdx = new Map();
+  for (const [k, r] of Object.entries(S.DB?.routeList || {})) {
+    if (r.co?.[0] !== 'gmb') continue;
+    const sg = vSig(r); let a = varIdx.get(sg); if (!a) varIdx.set(sg, a = []); a.push(k);
+  }
+  return varIdx;
+}
+const dayCount = sd => (S.DB.serviceDayMap?.[sd] || []).filter(x => String(x) === '1').length || 1;
+// 每星期服務幾多分鐘：服務時間最長嗰款當「正常班次」
+function weekMins(r){
+  let t = 0;
+  for (const [sd, v] of Object.entries(r.freq || {})) for (const [st, x] of Object.entries(v)) {
+    const len = x ? (toM(x[0]) - toM(st) + 1440) % 1440 : 1;
+    t += dayCount(sd) * len;
+  }
+  return t;
+}
+// 同一條小巴線嘅所有班次 [[key, r], …]，正常班次排第一；冇其他班次就 null
+export function routeVariants(r){
+  if (r?.co?.[0] !== 'gmb') return null;
+  const ks = variantIndex().get(vSig(r)) || [];
+  if (ks.length < 2) return null;
+  return ks.map(k => [k, S.DB.routeList[k]]).sort((a, b) => weekMins(b[1]) - weekMins(a[1]) || (b[1].stops.gmb?.length || 0) - (a[1].stops.gmb?.length || 0) || String(a[1].serviceType).localeCompare(String(b[1].serviceType)));
+}
+// 係咪特別班：小巴睇兄弟班次；巴士沿用 serviceType（九巴 1 = 正常班）
+export function isSpecialSvc(r){
+  if (!r) return false;
+  if (r.co?.[0] === 'gmb') { const v = routeVariants(r); return !!v && v[0][1] !== r; }
+  return String(r.serviceType) !== '1';
+}
+// 服務時間（全部日子合埋）同邊幾日行
+function svcSpan(r){
+  let first = null, last = null; const days = new Set();
+  for (const [sd, v] of Object.entries(r.freq || {})) {
+    (S.DB.serviceDayMap?.[sd] || []).forEach((x, i) => { if (String(x) === '1') days.add(i); });
+    for (const [st, x] of Object.entries(v)) {
+      const s = toM(st); let e = x ? toM(x[0]) : s; if (e < s) e += 1440;
+      if (first == null || s < first) first = s;
+      if (last == null || e > last) last = e;
+    }
+  }
+  if (first == null) return null;
+  const has = d => days.has(d), n = days.size;
+  let dz = '', de = '';
+  if (n && n < 7) {
+    if (n === 5 && [1, 2, 3, 4, 5].every(has)) { dz = '平日'; de = 'Weekdays'; }
+    else if (n === 6 && [1, 2, 3, 4, 5, 6].every(has)) { dz = '星期一至六'; de = 'Mon–Sat'; }
+    else if ([0, 6].every(has) && n === 2) { dz = '週末及假日'; de = 'Weekends & holidays'; }
+    else if (n === 1 && has(0)) { dz = '星期日及假日'; de = 'Sun & holidays'; }
+    else if (n === 1 && has(6)) { dz = '星期六'; de = 'Saturdays'; }
+  }
+  return {first, last, dz, de};
+}
+const roadOf = id => (S.DB.stopList[id]?.name?.zh || '').split(/[,，]/)[0].trim();
+// 一款班次同正常班次有咩唔同：「06:00–09:00 · 不經嘉和里山路」；冇其他班次就 null
+export function variantNote(r){
+  const v = routeVariants(r); if (!v) return null;
+  const main = v[0][1], sp = svcSpan(r), zh = [], en = [];
+  if (sp) { zh.push(`${sp.dz ? sp.dz + ' ' : ''}${fmtM(sp.first)}–${fmtM(sp.last)}`); en.push(`${sp.de ? sp.de + ' ' : ''}${fmtM(sp.first)}–${fmtM(sp.last)}`); }
+  if (main !== r) {
+    const mine = r.stops.gmb || [], base = main.stops.gmb || [];
+    const myRoads = new Set(mine.map(roadOf)), baseRoads = new Set(base.map(roadOf));
+    const skip = [...baseRoads].filter(x => x && !myRoads.has(x)).slice(0, 2), via = [...myRoads].filter(x => x && !baseRoads.has(x)).slice(0, 2);
+    if (skip.length) { zh.push('不經' + skip.join('、')); en.push('skips ' + skip.join(', ')); }
+    if (via.length) { zh.push('經' + via.join('、')); en.push('via ' + via.join(', ')); }
+    if (!skip.length && !via.length && mine.length !== base.length) { const d = base.length - mine.length; zh.push(d > 0 ? `少停 ${d} 個站` : `多停 ${-d} 個站`); en.push(d > 0 ? `${d} fewer stops` : `${-d} more stops`); }
+  }
+  return zh.length ? {zh: zh.join(' · '), en: en.join(' · ')} : null;
+}
+// 政府小巴資料嘅官方班次說明（例如「正常班次 (不經嘉和里山路)」），撳入路線先攞
+const gmbDescCache = new Map();
+export function gmbDesc(r){
+  const id = r?.gtfsId; if (!id || r.co?.[0] !== 'gmb') return Promise.resolve(null);
+  if (!gmbDescCache.has(id)) gmbDescCache.set(id, fetch(`https://data.etagmb.gov.hk/route/${encodeURIComponent(id)}`).then(x => x.json())
+    .then(j => { const d = j?.data?.[0]; return d ? {zh: d.description_tc || '', en: d.description_en || ''} : null; }).catch(() => { gmbDescCache.delete(id); return null; }));
+  return gmbDescCache.get(id);
 }
 export const isMtrStation = id => (S.IDX.get(id) || []).some(e => e.co === 'mtr');
 export const fareAt = (r, seq) => { const f = r.fares?.[seq]; return f != null && f !== '' ? +f : null; };
