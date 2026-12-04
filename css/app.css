@@ -227,7 +227,8 @@ details.more[open]>summary::before{content:"－ "}
 .rq-disp.s5 .f{min-width:26px;font-size:26px;height:44px}
 .rq-disp .ph{font:700 22px/1 var(--disp);color:#777}
 .rlist{display:grid;padding:8px 0}
-.ritem{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:64px;padding:10px 4px;border:0;border-bottom:1px solid #242424;background:none;text-align:left}
+.ritem{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:64px;padding:10px 4px;border:0;border-bottom:1px solid #242424;background:none;text-align:left}
+.ritem .rt{min-width:84px}
 .ritem:hover{background:#181818}
 .ri-t b{display:block;font-weight:600;line-height:1.25}
 .ri-t small{display:block;color:var(--grey);font-size:13px}
@@ -582,7 +583,10 @@ body.paged .trip-pill{top:auto;bottom:calc(84px + var(--sb));right:12px}
   .logo-en{font-size:12px}
   .hero h1{font-size:34px}
   .tb{height:92px;font-size:17px}
-  .ritem{grid-template-columns:70px minmax(0,1fr) auto}
+  .ritem{grid-template-columns:auto minmax(0,1fr) auto}
+  .ritem .rt{min-width:70px}
+  .rq-disp .f{min-width:28px;font-size:28px;height:44px}
+  .rq-disp.s5 .f{min-width:22px;font-size:22px;height:40px}
 }
 @media(max-width:360px){
   .cols,.row{grid-template-columns:52px minmax(0,1fr) 66px 34px;column-gap:6px}
@@ -633,6 +637,9 @@ body.bigtext .dst small,body.bigtext .adv,body.bigtext .opt-m small{font-size:ca
 body.bigtext .eta small,body.bigtext .eta .big .u{font-size:calc(12.5px * var(--zoom,1))}
 body.bigtext .eta .big .f{font-size:calc(24px * var(--zoom,1));height:calc(34px * var(--zoom,1));min-width:calc(22px * var(--zoom,1))}
 body.bigtext .rt .f{font-size:calc(19px * var(--zoom,1));height:calc(30px * var(--zoom,1));min-width:calc(19px * var(--zoom,1))}
+body.bigtext .rt.s4 .f{font-size:calc(16px * var(--zoom,1));min-width:calc(15px * var(--zoom,1));padding:0 1px}
+body.bigtext .rt.s5 .f{font-size:calc(14px * var(--zoom,1));min-width:calc(12px * var(--zoom,1));padding:0}
+body.bigtext .cols,body.bigtext .row{grid-template-columns:minmax(calc(68px * var(--zoom,1)),auto) minmax(0,1fr) auto auto}
 body.bigtext .stop-h h2{font-size:calc(21px * var(--zoom,1))}
 body.bigtext .loc-name{font-size:calc(22px * var(--zoom,1))}
 body.bigtext .hint,body.bigtext .lbl{font-size:calc(14px * var(--zoom,1))}
