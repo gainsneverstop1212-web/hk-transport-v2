@@ -4,7 +4,7 @@
 // · 衝突：每樣資料記住最後修改時間，新嘅蓋舊嘅
 // · 隨時可以登出（部機資料保留）或者刪除帳戶（雲端資料即刻刪除）
 import {S, $, esc, store, L, toast, hhmm, applyTextSize} from './core.js';
-import {emit, reloadSyncedUI} from './ui.js';
+import {emit, on, reloadSyncedUI} from './ui.js';
 import {FIREBASE_CONFIG, PROVIDERS} from './account-config.js';
 
 // 會同步嘅資料（唔包括你最後所在位置、進行中嘅行程、快取）
@@ -46,25 +46,22 @@ async function backend(){
     be = {
       onUser: cb => A.onAuthStateChanged(auth, cb),
       checkRedirect: () => A.getRedirectResult(auth).catch(() => null),
-      signIn: async kind => {
+      signIn: kind => {
         const p = makeProvider(kind);
         // iOS 加至主畫面 PWA 唔支援彈出視窗登入，直接用跳轉登入
         if (isStandalonePwa()) {
           store.set('acctSeen', true, true);
-          await A.signInWithRedirect(auth, p);
-          return null;
+          return A.signInWithRedirect(auth, p).then(() => null);
         }
-        try {
-          return (await A.signInWithPopup(auth, p)).user;
-        } catch (e) {
-          const c = e?.code || '';
+        // 必須喺同步 click 事件內直接呼叫 signInWithPopup（中間唔可以有 await），否則手機 Safari 會切斷 window.opener，揀完 Google 帳戶就會卡死
+        return A.signInWithPopup(auth, p).then(r => r.user, err => {
+          const c = err?.code || '';
           if (/popup-blocked|operation-not-supported/.test(c)) {
             store.set('acctSeen', true, true);
-            await A.signInWithRedirect(auth, p);
-            return null;
+            return A.signInWithRedirect(auth, p).then(() => null);
           }
-          throw e;
-        }
+          throw err;
+        });
       },
       signOut: () => A.signOut(auth),
       read: async uid => { const d = await F.getDoc(ref(uid)); return d.exists() ? d.data() : null; },
@@ -140,9 +137,11 @@ export async function pullAndMerge(){
 /* ---------- 開 app ---------- */
 export function initAccount(){
   if (!enabled()) return;
-  // 之前登入過先喺背景載入（冇登入過唔使下載任何嘢）
+  // 一開「常用」頁就預載 Firebase 登入元件，確保撳「用 Google 登入」嗰刻係 100% 同步開窗（解決手機 Safari 揀完帳戶卡死）
+  on('tab', t => { if (t === 'saved' && !be && !loading) backend().then(watch).catch(() => {}); });
+  // 之前登入過就喺開機時即刻載入並檢查跳轉登入結果
   if (!store.get('acctSeen', false) && !be?.fake) return;
-  setTimeout(() => backend().then(async b => { await b.checkRedirect?.(); watch(b); }).catch(() => {}), 800);
+  setTimeout(() => backend().then(async b => { await b.checkRedirect?.(); watch(b); }).catch(() => {}), 400);
 }
 let watching = false;
 function watch(b){
@@ -154,25 +153,33 @@ function watch(b){
     }
   });
 }
-export async function signIn(kind){
+export function signIn(kind){
+  if (!be) {
+    // 元件未預載完：先背景載入，叫用家再撳一次（唔可以 await 完先開彈窗，手機 Safari 會卡死）
+    toast(L('準備緊登入元件，請稍候再撳一次…', 'Preparing sign-in — tap again in a second…'), 2500);
+    return backend().then(b => { watch(b); toast(L('準備好，請再撳一次登入', 'Ready — tap Sign in again'), 2500); }).catch(() => {
+      toast(L('載入唔到登入服務，請檢查網絡', 'Could not load sign-in — check connection'), 3500);
+    });
+  }
   signingIn = true;
-  try {
-    const b = await backend(); watch(b);
-    const u = await b.signIn(kind);
+  watch(be);
+  // 同步呼叫 be.signIn(kind)，唔經任何 await！
+  const p = be.signIn(kind);
+  return Promise.resolve(p).then(async u => {
     if (!u) return;                                   // 跳轉登入中
     user = u; store.set('acctSeen', true, true); emit('account');
     const changed = await pullAndMerge();
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
-  } catch (e) {
+  }).catch(e => {
     const c = e?.code || '';
     if (/popup-closed|cancelled-popup/.test(c)) return;
     toast(/popup-blocked/.test(c) ? L('瀏覽器擋咗登入視窗，請容許彈出視窗再試', 'Pop-up blocked — allow pop-ups and try again')
       : /network/.test(c) ? L('網絡問題，登入唔到', 'Network problem — could not sign in')
       : /not configured/.test(e?.message || '') ? L('帳戶功能未開通', 'Accounts are not set up yet')
       : L('登入唔到，請再試', 'Could not sign in — please try again'), 4000);
-  } finally {
+  }).finally(() => {
     signingIn = false;
-  }
+  });
 }
 export async function signOut(){
   try { await upload(); await be?.signOut(); } catch {}
