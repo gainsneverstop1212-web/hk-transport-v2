@@ -29,8 +29,9 @@ export function gpsOn(){ return watchId != null; }
 // · 室內、港鐵站 GPS 慢：timeout 唔會停定位，繼續等
 const ROUGH = 150, WAIT_ROUGH = 5000;
 const GPS_OPTS = {enableHighAccuracy: true, maximumAge: 5000, timeout: 20000};
-export function startGps(force = false){
-  if (!('geolocation' in navigator)) { toast(L('呢部機唔支援定位', 'Location not supported')); return; }
+export function startGps(force = false, auto = false){
+  if (!('geolocation' in navigator)) { if (!auto) toast(L('呢部機唔支援定位', 'Location not supported')); return; }
+  if (!auto) store.del('gpsDenied');
   gpsWant = true; store.set('gpsWant', true);
   if (watchId != null && !force) return;
   stopGps(false); emit('gps', S.here?.mode === 'gps' ? 'on' : 'busy');
@@ -39,13 +40,17 @@ export function startGps(force = false){
   const use = p => { clearTimeout(roughT); roughT = null; pending = null; setHere(p); store.set('gpsUsed', true); };
   const onPos = pos => {
     gotAny = true;
+    store.del('gpsDenied');
     const c = pos.coords;
     const p = {lat: c.latitude, lng: c.longitude, acc: c.accuracy, at: pos.timestamp || Date.now(), label: L('你嘅位置', 'Your location'), mode: 'gps'};
     lastFix = Date.now();
     S.gpsFix = p; emit('fix', p);
     if (!inHK(p)) {
-      stopGps(true); emit('gps', 'outside');
-      toast(L('偵測到你而家唔喺香港，請搜尋或揀一個香港地點', 'Outside Hong Kong — search or pick a HK place'), 4000);
+      stopGps(true);
+      if (!(auto && S.here?.mode === 'manual')) {
+        emit('gps', 'outside');
+        toast(L('偵測到你而家唔喺香港，請搜尋或揀一個香港地點', 'Outside Hong Kong — search or pick a HK place'), 4000);
+      }
       return;
     }
     const cur = S.here?.mode === 'gps' ? S.here : null;
@@ -72,7 +77,7 @@ export function startGps(force = false){
     watchId = navigator.geolocation.watchPosition(onPos, onErr, GPS_OPTS);
   };
   const onErr = err => {
-    if (err.code === 1) { store.del('gpsUsed'); stopGps(true); emit('gps', 'denied'); return; }   // 拒絕咗就唔好下次開 app 再自動問
+    if (err.code === 1) { store.set('gpsDenied', true); store.del('gpsUsed'); stopGps(true); if (!auto) emit('gps', 'denied'); return; }   // 拒絕咗就唔好下次開 app 再自動問
     if (S.here?.mode !== 'gps') emit('gps', 'busy');
     clearTimeout(retryT);
     retryT = setTimeout(() => { if (gpsWant && Date.now() - lastFix > 15000) restart(); }, 3000);

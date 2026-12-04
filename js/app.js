@@ -1,6 +1,6 @@
 // 港住走 · 開機
 import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, flaps, saveSettings, now, syncClockNow, applyTextSize} from './core.js';
-import {go, setHere, startGps, on} from './ui.js';
+import {go, setHere, startGps, gpsOn, on} from './ui.js';
 import {initNearby} from './nearby.js';
 import {initRoute} from './route.js';
 import {initPlan} from './plan.js';
@@ -74,10 +74,14 @@ async function boot(){
   if (wantGps && lastGps) setHere({...lastGps, label: L('你嘅位置', 'Your location'), mode: 'gps'});
   else if (saved) setHere({...saved, mode: 'manual'});
   go(dueCommute() ? 'saved' : store.get('tab', 'near'));
-  // 曾經授權／用過 GPS 嘅手機先自動開長期定位；首次開機（未授權）唔喺 onload 強行彈窗，免得 iOS Safari 靜默鎖死定位
-  const autoGps = () => { if (wantGps && store.get('gpsUsed', false)) startGps(); };
-  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted' && wantGps) startGps(); else if (p.state !== 'denied' && p.state !== 'prompt') autoGps(); }).catch(autoGps);
+  // 自動開啟長期實時定位（唔使撳「定位」掣；如果未授權而瀏覽器要求先有手勢，首次輕觸畫面都會自動啟動）
+  const wantAuto = wantGps && !store.get('gpsDenied', false);
+  const autoGps = () => { if (wantAuto) startGps(false, true); };
+  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'denied') { store.set('gpsDenied', true); return; } if (wantAuto) startGps(false, true); }).catch(autoGps);
   else autoGps();
+  window.addEventListener('pointerdown', () => {
+    if (store.get('gpsWant', true) && !store.get('gpsDenied', false) && !gpsOn() && S.here?.mode !== 'manual') startGps(false, true);
+  }, {once: true, passive: true});
   window.addEventListener('online', () => { S.online = true; });
   window.addEventListener('offline', () => { S.online = false; });
 }
