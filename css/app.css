@@ -358,6 +358,9 @@ body.paged .trip-pill{top:auto;bottom:calc(84px + var(--sb));right:12px}
 .sheet.on .sheet-bg{opacity:1}
 .sheet-card{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:#161616;border-top:3px solid var(--yellow);padding:8px 18px calc(18px + var(--sb));max-height:88vh;overflow:auto;transform:translateY(30px);transition:transform .2s;display:grid;gap:14px}
 .sheet.on .sheet-card{transform:none}
+.sh-close{position:absolute;top:10px;right:12px;width:36px;height:36px;border-radius:8px;border:1px solid #333;background:#222;color:#ccc;font-size:18px;line-height:1;display:grid;place-items:center;z-index:2}
+.sh-close:hover{border-color:var(--yellow);color:#fff}
+.sheet-card .sh-title,.sheet-card .sh-head{padding-right:44px}
 .grab{width:44px;height:4px;background:#444;margin:4px auto 0;border-radius:2px}
 .sh-title{font:800 26px/1.1 var(--disp);margin:6px 0 0}
 .sh-head{display:flex;gap:12px;align-items:center}

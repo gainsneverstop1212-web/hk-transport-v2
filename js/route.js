@@ -56,7 +56,7 @@ export function initRoute(){
   };
   // 桌面版支援直接用實體鍵盤打路線號碼（0-9、A-Z、Backspace、Escape）
   window.addEventListener('keydown', e => {
-    if (v.hidden || PICK.has(filt) || document.body.classList.contains('paged') || document.body.classList.contains('tripping')) return;
+    if (v.hidden || PICK.has(filt) || !$('sheet').hidden || document.body.classList.contains('paged') || document.body.classList.contains('tripping')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -319,11 +319,11 @@ export function openRoute(key, focusStop, extraKeys){
     </div>
     <div class="tripbar" id="tripbar" hidden></div>`;
   pg.querySelector('[data-back]').onclick = () => pg.close();
-  pg.querySelector('[data-opp]')?.addEventListener('click', e => { const k = e.currentTarget.dataset.opp; pg.close(); setTimeout(() => openRoute(k), 60); });
+  pg.querySelector('[data-opp]')?.addEventListener('click', e => { const k = e.currentTarget.dataset.opp; pg.close(() => openRoute(k)); });
   pg.querySelector('.rb-dirs')?.addEventListener('click', e => {
     const b = e.target.closest('[data-dir]'); if (!b || b.dataset.dir === key) return;
     const id = sel >= 0 ? stops[sel] : null, nx = S.DB.routeList[b.dataset.dir], keep = id && nx.stops[co].includes(id) ? id : null;
-    pg.close(); setTimeout(() => openRoute(b.dataset.dir, keep), 60);
+    pg.close(() => openRoute(b.dataset.dir, keep));
   });
   pg.addEventListener('close', () => clearInterval(timer));
   pg.querySelector('[data-near]')?.addEventListener('click', () => pg.querySelector(`li[data-i="${nearest}"]`)?.scrollIntoView({block: 'center', behavior: 'smooth'}));

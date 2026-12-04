@@ -361,11 +361,11 @@ function planBTargets(){
   if (!to) return null;
   const cur = pos || S.gpsFix;
   let from = trip.stage === 'prep'
-    ? (trip.alts?.from || (cur?.lat != null ? {lat: cur.lat, lng: cur.lng, here: true, label: L('而家位置', 'Current location')} : null))
+    ? (trip.alts?.from || (trip.from?.lat != null ? trip.from : null) || (cur?.lat != null ? {lat: cur.lat, lng: cur.lng, here: true, label: L('而家位置', 'Current location')} : null))
     : (cur?.lat != null ? {lat: cur.lat, lng: cur.lng, here: true, label: L('而家位置', 'Current location')} : null);
   if (!from && trip.stage !== 'prep') {
     const l = trip.legs[trip.li], pt = stopLoc(trip.stage === 'go' ? l?.board : l?.alight);
-    from = pt ? {lat: pt.lat, lng: pt.lng, label: stopName(trip.stage === 'go' ? l.board : l.alight)} : trip.alts?.from || null;
+    from = pt ? {lat: pt.lat, lng: pt.lng, label: stopName(trip.stage === 'go' ? l.board : l.alight)} : trip.alts?.from || (trip.from?.lat != null ? trip.from : null);
   }
   return from ? {from, to} : null;
 }

@@ -341,7 +341,7 @@ export function initPlan(){
     </div>
     <div class="seg full" id="pSort" role="group" aria-label="${L('排序', 'Sort')}">${SORT_UI.map(([k, zh, en, sz, se]) => `<button type="button" data-s="${k}" aria-label="${L(zh, en)}">${L(sz, se)}</button>`).join('')}</div>
     <div class="p-opts">
-      <details class="pinfo"><summary>${L('最多轉 3 次車 · 點計？', 'Up to 3 changes · how it works')}</summary><p>${L('包括巴士、小巴、港鐵、輕鐵同渡輪。「而家出發」用實時到站計，每分鐘自動更新；「幾點出發」「幾點前到」按時間表估。港鐵、輕鐵大約凌晨 1 點至 6 點冇車，嗰段時間會改搵通宵巴士。車費係八達通成人價，未計轉乘優惠。', 'Covers bus, minibus, MTR, Light Rail and ferries. Leave now uses live arrivals and refreshes every minute; Leave at / Arrive by use timetables. MTR and Light Rail stop roughly 1am–6am, so overnight buses are used then. Fares are adult Octopus, before interchange discounts.')}</p></details>
+      <details class="pinfo"><summary>${L('最多轉 3 次車 · 點計？', 'Up to 3 changes · how it works')}</summary><p>${L('包括巴士、小巴、港鐵、輕鐵同渡輪。「而家出發」用實時到站計，每分鐘自動更新；「幾點出發」「幾點前到」按時間表估。港鐵、輕鐵大約凌晨 1 點至 6 點冇車，嗰段時間會改搵通宵巴士。車費按「設定」嘅八達通類別（成人／學生／$2 長者）計算，未計轉乘優惠。', 'Covers bus, minibus, MTR, Light Rail and ferries. Leave now uses live arrivals and refreshes every minute; Leave at / Arrive by use timetables. MTR and Light Rail stop roughly 1am–6am, so overnight buses are used then. Fares follow your Settings fare type (Adult / Student / $2 JoyYou), before interchange discounts.')}</p></details>
       <button class="chip sm" id="pNoAir" type="button" aria-pressed="${noAir}">${L('避開機場線', 'No airport bus')}</button>
     </div>
     <div id="pRes"></div></div>`;
@@ -392,6 +392,7 @@ export function initPlan(){
   if (from && to) setTimeout(() => run(false, true), 0);
   else if (!to) drawEmpty();
   on('places', () => { if (!to) drawEmpty(); });
+  on('fareType', () => { if (from && to) run(); });
   // 「而家出發」嘅結果每分鐘用最新實時到站重新計；過咗出門時間嘅方案會自動換走
   setInterval(() => { if (!$('v-plan').hidden && results && !document.hidden) { if (mode === 'now' && Date.now() - lastRun > 60000) run(true); else drawRes(); } }, 20000);
 }

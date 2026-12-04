@@ -146,13 +146,14 @@ export const addLayer = close => pushLayer(close);
 function hideSheet(){ const sh = $('sheet'); sh.classList.remove('on'); sh.hidden = true; sh.innerHTML = ''; }
 export function openSheet(html, mount){
   const sh = $('sheet'), wasOpen = !sh.hidden;
-  sh.innerHTML = `<div class="sheet-bg" data-close></div><div class="sheet-card" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</div>`;
+  sh.innerHTML = `<div class="sheet-bg" data-close></div><div class="sheet-card" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div><button class="sh-close" type="button" data-close aria-label="${L('關閉', 'Close')}">✕</button>${html}</div>`;
   sh.hidden = false;
   requestAnimationFrame(() => sh.classList.add('on'));
   sh.onclick = e => { if (e.target.closest('[data-close]')) closeSheet(); };
   if (!wasOpen) pushLayer(hideSheet);
   mount?.(sh.querySelector('.sheet-card'));
 }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
 // then：等面板真係關咗（返回鍵記錄退完）先做，例如開出門倒數；
 // 唔等嘅話新加嘅倒數層會俾遲嚟嘅「返回」即刻收細
 export function closeSheet(then){
@@ -173,7 +174,11 @@ export function openPage(cls = ''){
     pg.remove();
     if (!document.querySelector('.page')) document.body.classList.remove('paged');
   });
-  pg.close = back;
+  pg.close = then => {
+    if (!stack.length) { then?.(); return; }
+    if (then) afterPop.push(then);
+    back();
+  };
   return pg;
 }
 export function closeAll(){ if (stack.length) history.go(-stack.length); }
@@ -384,13 +389,15 @@ if (window.visualViewport) {
   const vvSet = () => { const v = window.visualViewport, st = document.documentElement.style; st.setProperty('--vvh', v.height + 'px'); st.setProperty('--vvt', v.offsetTop + 'px'); };
   visualViewport.addEventListener('resize', vvSet); visualViewport.addEventListener('scroll', vvSet); vvSet();
 }
-// 一個全域監聽：撳出面就收埋所有建議清單（唔會每個搜尋框加一個）
+// 一個全域監聽：撳出面就收埋所有建議清單（同時觸發需要還原輸入框嘅清單）
+const restoreHooks = new Set();
 document.addEventListener('click', e => {
   for (const b of document.querySelectorAll('.results.on')) if (!b.parentElement.contains(e.target)) b.classList.remove('on');
+  for (const fn of restoreHooks) fn(e.target);
 });
 // 搜尋框 + 建議清單；onPick({lat,lng,label,kind})
 export function attachPicker(input, box, onPick, opt = {}){
-  let tq, seq = 0, list = [], placesFailed = false, pickWhenReady = false, composing = false, lastStat = null, loadingPlaces = false;
+  let tq, seq = 0, list = [], placesFailed = false, pickWhenReady = false, composing = false, lastStat = null, loadingPlaces = false, inBox = false;
   const draw = (alias, stops, plc, loading) => {
     const extra = [];
     if (opt.here && S.here) extra.push({kind: 'here', name: S.here.mode === 'manual' ? {zh: `目前地點：${S.here.label}`, en: `Current: ${S.here.label}`} : {zh: '你嘅位置（GPS）', en: 'Your location (GPS)'}, lat: S.here.lat, lng: S.here.lng});
@@ -442,17 +449,29 @@ export function attachPicker(input, box, onPick, opt = {}){
     }, 300);
   }
   let picked = false;
+  const markIn = () => { inBox = true; };
+  const clearInLater = () => setTimeout(() => { inBox = false; }, 120);
+  box.addEventListener('pointerdown', markIn);
+  box.addEventListener('touchstart', markIn, {passive: true});
+  box.addEventListener('pointercancel', clearInLater);
+  window.addEventListener('pointerup', clearInLater);
+  const restoreIfTyped = () => {
+    if (!opt.current || picked) return;
+    const cur = opt.current() || '', typed = input.value.trim();
+    if (typed !== cur) { input.value = cur; if (typed) toast(L('請喺建議清單揀一個地點', 'Pick a place from the suggestions')); }
+    box.classList.remove('on');
+  };
+  if (opt.current) restoreHooks.add(tgt => { if (!input.parentElement?.contains(tgt) && document.activeElement !== input) restoreIfTyped(); });
   input.addEventListener('focus', () => {
-    picked = false; if (!input.value) draw([], [], [], false); else input.select?.();
+    picked = false; inBox = false; if (!input.value) draw([], [], [], false); else input.select?.();
     // 手機：鍵盤彈出後將搜尋框推上去，下面有位顯示結果
     setTimeout(() => { const vv = window.visualViewport; if (vv && vv.height < innerHeight * 0.8 && !input.closest('.sheet')) input.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 350);
   });
   // 打咗字但冇揀建議就離開：還原返而家用緊嘅地點名，免得畫面顯示 A、實際計緊 B
+  // 手機喺建議清單向下碌會令 input 失焦：如果手指仲喺建議清單入面（inBox），唔好收起或者清空
   if (opt.current) input.addEventListener('blur', () => setTimeout(() => {
-    if (picked || document.activeElement === input) return;
-    const cur = opt.current() || '', typed = input.value.trim();
-    if (typed !== cur) { input.value = cur; if (typed) toast(L('請喺建議清單揀一個地點', 'Pick a place from the suggestions')); }
-    box.classList.remove('on');
+    if (picked || inBox || document.activeElement === input || box.contains(document.activeElement)) return;
+    restoreIfTyped();
   }, 300));
   input.addEventListener('keydown', e => {
     if (e.key === 'Escape') box.classList.remove('on');

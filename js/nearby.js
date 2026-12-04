@@ -281,7 +281,7 @@ function groupHtml(g, i){
   const head = `<div class="stop-h"><span class="num">${i + 1}</span><div class="stop-t"><h2>${esc(nm(g.name))}</h2><p>${[...g.cos].map(coTag).join(' ')}${g.heading != null ? ` <span class="dir">${icon.arrow(g.heading)}${L(`往${compass(g.heading)}行`, `heading ${compass(g.heading)}`)}</span>` : ''}</p></div>
     <div class="dist"><strong>${dm}<span>${L(' 米', ' m')}</span></strong><span>${L(`步行約 ${g.walk} 分鐘`, `${g.walk} min walk`)}</span></div></div>`;
   if (g.loaded && !lv.length) {
-    return `<details class="stop compact"><summary>${head}<p class="idle-line">${L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)} ▾</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;
+    return `<details class="stop compact" aria-label="${esc(nm(g.name))}"><summary>${head}<p class="idle-line">${L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)} ▾</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;
   }
   const body = !g.loaded ? '<div class="skel"></div><div class="skel"></div>'
     : lv.map(r => rowHtml(g, r)).join('') + (idle.length ? `<details class="more"><summary>${L(`另外 ${idle.length} 條路線暫無班次`, `${idle.length} more routes with no departures`)}</summary>${idle.map(r => rowHtml(g, r)).join('')}</details>` : '');
@@ -383,7 +383,7 @@ function onBoardClick(e){
     const id = fb.dataset.fav, x = rowsById.get(id);
     if (!x) return;
     const {row} = x;
-    const desc = row.kind === 'bus' ? {kind: 'bus', key: row.key, co: row.srcs[0].co, stop: row.srcs[0].stop, seq: row.srcs[0].seq}
+    const desc = row.kind === 'bus' ? {kind: 'bus', key: row.key, co: row.srcs[0].co, stop: row.srcs[0].stop, seq: row.srcs[0].seq, srcs: row.srcs.map(s => ({co: s.co, stop: s.stop, seq: s.seq, key: s.key}))}
       : row.kind === 'mtr' ? {kind: 'mtr', line: row.line, sta: row.sta, dir: row.dir, dest: row.dest} : {kind: 'lrt', stop: x.g.stops[0], route: row.route, dest: row.dest};
     toggleFav(id, desc);
     return;

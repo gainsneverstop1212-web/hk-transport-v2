@@ -1,7 +1,7 @@
 // 港住走 · 常用：智能主頁、常用地點、收藏路線、設定
 import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
-import {on, places, savePlaces, favs, toggleFav, openSheet, closeSheet, attachPicker} from './ui.js';
+import {on, emit, places, savePlaces, favs, toggleFav, openSheet, closeSheet, attachPicker} from './ui.js';
 import {planTrip, toTrip, legChips, planTo} from './plan.js';
 import {openRoute} from './route.js';
 import {startTrip} from './trip.js';
@@ -18,6 +18,7 @@ export function initSaved(){
     <div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div class="seg sm" id="favSortSeg" role="group" aria-label="${L('常用路線排序', 'Sort pinned routes')}"><button type="button" data-a="favSort" data-v="near" aria-pressed="${favSort === 'near'}">${L('最近你', 'Nearest')}</button><button type="button" data-a="favSort" data-v="recent" aria-pressed="${favSort !== 'near'}">${L('最近加入', 'Recent')}</button></div></div><div id="favl"></div>
     <h2 class="sec">${L('設定', 'Settings')}</h2><div id="acct"></div><div id="setl" class="setl"></div></div>`;
   $('v-saved').addEventListener('click', e => { if (!onAccountClick(e)) onClick(e); });
+  $('v-saved').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.fav-row[data-fid]')) { e.preventDefault(); onClick(e); } });
   const drawAcct = () => { $('acct').innerHTML = accountHtml(); mountGoogleBtn(); };
   drawAcct(); on('account', drawAcct);
   on('tab', t => { if (t === 'saved') mountGoogleBtn(); });
@@ -191,7 +192,11 @@ async function drawFavs(){
     const memo = cycle();
     await Promise.all([...favs].map(async ([id, d]) => {
       try {
-        if (d.kind === 'bus') { const r = S.DB.routeList[d.key]; if (r) favEta.set(id, (await etaFor(memo, d.co, r, d.stop, d.seq)).list); }
+        if (d.kind === 'bus') {
+          const srcs = Array.isArray(d.srcs) && d.srcs.length ? d.srcs : [{co: d.co, stop: d.stop, seq: d.seq, key: d.key}];
+          const res = await Promise.all(srcs.map(s => { const r = S.DB.routeList[s.key || d.key]; return r ? etaFor(memo, s.co, r, s.stop, s.seq) : {list: []}; }));
+          favEta.set(id, res.flatMap(x => x.list).sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000));
+        }
         else if (d.kind === 'mtr') { const rows = await mtrBoard(memo, d.sta, [d.line]); favEta.set(id, rows.find(x => x.dir === d.dir && x.dest === d.dest)?.etas || []); }
         else if (d.kind === 'lrt') { const rows = await lrtBoard(memo, d.stop); favEta.set(id, rows.find(x => x.route === d.route && x.dest?.zh === d.dest?.zh)?.etas || []); }
       } catch {}
@@ -243,7 +248,7 @@ function onClick(e){
   }
   else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), p => { places.custom = [...(places.custom || []), {lat: p.lat, lng: p.lng, label: p.label}]; savePlaces(); });
   else if (a === 'favSort') { favSort = b.dataset.v; store.set('favSort', favSort, true); drawFavs(); }
-  else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); smartAt = 0; drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
+  else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); smartAt = 0; emit('fareType', b.dataset.v); drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
   else if (a === 'go') { const p = get(k); if (p) planTo({...p}); }
   else if (a === 'smartGo' && smart?.o) startTrip({...toTrip(smart.o, smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
   else if (a === 'smartMore' && smart) planTo({...smart.t}, smart.from);
