@@ -103,5 +103,15 @@ export async function checkUpdate(manual){
   } catch { if (manual) toast(L('檢查唔到，請檢查網絡', 'Could not check — check connection')); return false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+// 禁止放大縮細成個畫面（保留 Leaflet 地圖入面嘅兩指縮放／滾輪縮放）
+const inMap = e => !!e.target?.closest?.('.leaflet-container');
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(ev, e => { if (!inMap(e)) e.preventDefault(); }, {passive: false});
+}
+document.addEventListener('touchstart', e => { if (e.touches.length > 1 && !inMap(e)) e.preventDefault(); }, {passive: false});
+document.addEventListener('wheel', e => { if (e.ctrlKey && !inMap(e)) e.preventDefault(); }, {passive: false});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '_', '0'].includes(e.key)) e.preventDefault();
+});
 setTimeout(() => checkUpdate(), 3000);
 boot();
