@@ -5,7 +5,7 @@
 // · 隨時可以登出（部機資料保留）或者刪除帳戶（雲端資料即刻刪除）
 import {S, $, esc, store, L, toast, hhmm, applyTextSize} from './core.js';
 import {emit, on, reloadSyncedUI} from './ui.js';
-import {FIREBASE_CONFIG, PROVIDERS} from './account-config.js';
+import {FIREBASE_CONFIG, PROVIDERS, GOOGLE_CLIENT_ID} from './account-config.js';
 
 // 會同步嘅資料（唔包括你最後所在位置、進行中嘅行程、快取）
 export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir'];
@@ -13,11 +13,23 @@ const ARR_KEYS = new Set(['favs2', 'habitLog', 'recentRoutes', 'planRecent', 'de
 const OBJ_KEYS = new Set(['settings', 'places', 'destCount']);
 const META = 'syncMeta';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
-let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false;
+let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false, gsiLoading = null, gsiReady = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
 const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain;
-const isMobileOrPwa = () => window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches || /iP(hone|ad|od)|Android/i.test(navigator.userAgent);
+const useGis = () => !!GOOGLE_CLIENT_ID && isSameAuthOrigin() && !be?.fake;
+
+function loadGsi(){
+  if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+  return gsiLoading || (gsiLoading = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => res(window.google?.accounts?.id);
+    s.onerror = rej;
+    document.head.appendChild(s);
+  }).catch(e => { gsiLoading = null; throw e; }));
+}
 
 function validSyncValue(k, raw){
   if (typeof raw !== 'string') return false;
@@ -62,6 +74,7 @@ async function backend(){
           throw err;
         });
       },
+      signInWithIdToken: idToken => A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken)).then(r => r.user),
       signOut: () => A.signOut(auth),
       read: async uid => { const d = await F.getDoc(ref(uid)); return d.exists() ? d.data() : null; },
       write: (uid, data) => F.setDoc(ref(uid), {...data, updatedAt: F.serverTimestamp()}, {merge: true}),
@@ -180,6 +193,55 @@ export function signIn(kind){
     signingIn = false;
   });
 }
+export async function signInWithGoogleToken(idToken){
+  if (!idToken) return;
+  signingIn = true;
+  try {
+    const b = await backend(); watch(b);
+    const u = await b.signInWithIdToken(idToken);
+    if (!u) return;
+    user = u; store.set('acctSeen', true, true); emit('account');
+    const changed = await pullAndMerge();
+    toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
+  } catch (e) {
+    console.error('GIS signIn', e);
+    toast(L('登入唔到，請再試', 'Could not sign in — please try again'), 4000);
+  } finally {
+    signingIn = false;
+  }
+}
+// 喺 Firebase Hosting 同源環境掛載 Google 官方 GIS 登入掣（完全唔經 /__/auth/handler，零 missing initial state）
+export function mountGoogleBtn(){
+  const host = $('gsiBtn');
+  if (!host || user || !useGis()) return;
+  loadGsi().then(gid => {
+    if (!gid || !$('gsiBtn') || user) return;
+    if (!gsiReady) {
+      gid.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: res => { if (res?.credential) signInWithGoogleToken(res.credential); },
+        ux_mode: 'popup',
+        use_fedcm_for_prompt: true
+      });
+      gsiReady = true;
+    }
+    const box = $('gsiBtn');
+    box.innerHTML = '';
+    const w = Math.min(360, Math.max(240, Math.round(box.clientWidth || 300)));
+    gid.renderButton(box, {
+      type: 'standard',
+      theme: 'filled_black',
+      size: 'large',
+      shape: 'rectangular',
+      text: 'signin_with',
+      locale: S.set.lang === 'en' ? 'en' : 'zh_HK',
+      width: w
+    });
+  }).catch(() => {
+    // 如果 GIS 載入唔到，顯示返後備登入掣
+    const fb = $('gsiFallback'); if (fb) fb.hidden = false;
+  });
+}
 export async function signOut(){
   try { await upload(); await be?.signOut(); } catch {}
   user = null; emit('account');
@@ -200,7 +262,9 @@ export function accountHtml(){
   if (!user) return `<div class="acct">
     <div class="acct-t"><b>${L('登入帳戶', 'Sign in')}</b><small>${L('換手機、用平板都記住你嘅常用地點、樓層、常用路線同設定。唔登入都照用得。', 'Keep your places, floors, pinned routes and settings across devices. Optional.')}</small></div>
     ${PROVIDERS?.apple !== false ? `<button class="acct-b apple" type="button" data-acct="apple">${APPLE}<span>${L('用 Apple 登入', 'Sign in with Apple')}</span></button>` : ''}
-    ${PROVIDERS?.google !== false ? `<button class="acct-b google" type="button" data-acct="google">${GOOGLE}<span>${L('用 Google 登入', 'Sign in with Google')}</span></button>` : ''}
+    ${PROVIDERS?.google !== false ? (useGis()
+      ? `<div id="gsiBtn" class="gsi-wrap"></div><button class="acct-b google" id="gsiFallback" type="button" data-acct="google" hidden>${GOOGLE}<span>${L('用 Google 登入', 'Sign in with Google')}</span></button>`
+      : `<button class="acct-b google" type="button" data-acct="google">${GOOGLE}<span>${L('用 Google 登入', 'Sign in with Google')}</span></button>`) : ''}
     <small class="acct-p">${L('只會儲存你喺 app 入面嘅設定；只有你登入先睇到，隨時可以刪除。', 'Only your in-app settings are stored, visible only to you, deletable any time.')}</small></div>`;
   const name = (user.displayName || '').trim() || (user.email || '').trim() || L('已登入', 'Signed in');
   return `<div class="acct in">
