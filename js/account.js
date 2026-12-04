@@ -51,13 +51,8 @@ async function backend(){
       checkRedirect: () => A.getRedirectResult(auth).catch(() => null),
       signIn: kind => {
         const p = makeProvider(kind);
-        // 同源（Firebase Hosting：rushing-hk-82c6e.web.app）：完全冇第三方儲存隔離，
-        // 手機／PWA 直接用 signInWithRedirect（唔怕 Safari 預設「阻擋彈出式視窗」）；電腦用同步彈窗＋跳轉後備。
-        if (isSameAuthOrigin() && isMobileOrPwa()) {
-          store.set('acctSeen', true, true);
-          return A.signInWithRedirect(auth, p).then(() => null);
-        }
-        // 跨網域（github.io）：絕唔用 cross-origin redirect（會出 missing initial state），一律用同步彈窗。
+        // 一律優先用同源同步 signInWithPopup（避免 iOS Safari 喺跳轉返嚟時清空 sessionStorage 導致 missing initial state）；
+        // 只有同源環境下真係被 popup-blocked 先用 redirect 後備。
         return A.signInWithPopup(auth, p).then(r => r.user, err => {
           const c = err?.code || '';
           if (isSameAuthOrigin() && /popup-blocked|operation-not-supported/.test(c)) {

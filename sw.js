@@ -1,5 +1,5 @@
 // 港住走 service worker：快取 app 外殼（網絡優先），實時到站一律唔快取
-const SHELL = 'hkgo-shell-v35';   // 同 js/core.js 嘅 APP_VER 一齊改
+const SHELL = 'hkgo-shell-v36';   // 同 js/core.js 嘅 APP_VER 一齊改
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/ui.js', './js/map.js',
   './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/account.js', './js/account-config.js', './share.html',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];
@@ -12,6 +12,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+  // 絕對唔好攔截 Firebase Auth 嘅 /__/auth/* 路徑，否則會破壞 OAuth state 導致 missing initial state
+  if (u.pathname.startsWith('/__/')) return;
   const leaflet = u.hostname === 'cdnjs.cloudflare.com' && u.pathname.includes('/leaflet/');
   // Google 字體：快取優先（檔案唔會變），冇網都唔會變返預設字體
   if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') {
