@@ -34,7 +34,9 @@ async function backend(){
   if (!FIREBASE_CONFIG) throw new Error('not configured');
   return loading || (loading = (async () => {
     const [{initializeApp}, A, F] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
-    const app = initializeApp(FIREBASE_CONFIG), auth = A.getAuth(app), db = F.getFirestore(app);
+    // 如果擺喺 Firebase Hosting（rushing-hk-82c6e.web.app），authDomain 直接用同網域，徹底消除 Safari/Chrome 第三方儲存隔離
+    const cfg = isSameAuthOrigin() ? {...FIREBASE_CONFIG, authDomain: location.hostname} : FIREBASE_CONFIG;
+    const app = initializeApp(cfg), auth = A.getAuth(app), db = F.getFirestore(app);
     auth.languageCode = S.set.lang === 'en' ? 'en' : 'zh-TW';
     const ref = uid => F.doc(db, 'users', uid);
     const makeProvider = kind => {
