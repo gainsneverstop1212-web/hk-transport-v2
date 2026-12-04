@@ -1,5 +1,5 @@
 // 港住走 · 出門倒數模式（由出門、等車、搭車到落車提示）
-import {S, $, esc, store, L, nm, hhmm, mins, now, flaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait,
+import {S, $, esc, store, L, nm, hhmm, mins, now, flaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait, mtrTip,
   speak, notify, toast, icon, saveSettings} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {openSheet, closeSheet, addLayer, back, on, gpsOn} from './ui.js';
@@ -9,6 +9,7 @@ import {wxLine} from './wx.js';
 import {shareTrip} from './share.js';
 
 let layer = false, trip = null, lists = [], tick = null, poll = null, wake = null, gpsW = null, pos = null, lastSay = '', shown = false, lastSig = '', lowBatt = false, wantWake = false;
+let planBList = [], planBAt = 0, planBBusy = false, planBTimer = null;
 // iPhone：網頁 app 鎖咗機或者轉咗去第二個 app 就唔會再跑，提示會遲到
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 navigator.getBattery?.().then(b => { const f = () => { lowBatt = b.level < 0.2 && !b.charging; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
@@ -39,21 +40,25 @@ function checkShift(cur, i){
     const later = cur.boardT > lastBoard.t;
     shiftMsg = L(`班次時間有變：${hhmm(lastBoard.t)} → ${hhmm(cur.boardT)}（${later ? '延誤' : '提早'}），出門時間已經跟住改`, `Bus time changed: ${hhmm(lastBoard.t)} → ${hhmm(cur.boardT)} (${later ? 'delayed' : 'earlier'}) — leave time updated`);
     shiftUntil = now() + 90000;
+    if (later || trip.stage !== 'ride') loadPlanB(false);
     if (trip.stage === 'prep') { toast(shiftMsg, 5000); speak(later ? L('班次延誤，出門時間延後', 'Bus delayed, leave later') : L('班次提早，請早啲出門', 'Bus earlier, leave sooner')); }
   }
   lastBoard = {key, t: cur.boardT};
 }
 function start(show){
   lists = trip.legs.map(() => null); lastBoard = null; shiftMsg = ''; shiftUntil = 0;
+  planBList = []; planBAt = 0; planBBusy = false; clearTimeout(planBTimer);
   clearInterval(tick); clearInterval(poll);
   tick = setInterval(paint, 1000);
   poll = setInterval(() => { if (!document.hidden) load(); }, 20000);
   load();
+  planBTimer = setTimeout(() => { if (trip) loadPlanB(true); }, 1200);
   show ? open() : pill();
 }
 function stop(){
   if (layer) { layer = false; back(); }          // 一齊清走返回鍵記錄
   clearInterval(tick); clearInterval(poll); tick = poll = null;
+  clearTimeout(planBTimer); planBTimer = null; planBList = []; planBAt = 0; planBBusy = false;
   if (gpsW != null) { navigator.geolocation.clearWatch(gpsW); gpsW = null; }
   release(); cancelNative(); trip = null; store.del('trip');
   $('trip').hidden = true; $('trip').innerHTML = ''; $('tripPill').hidden = true; shown = false;
@@ -260,7 +265,15 @@ function paint(force){
   }
   const prog = progress(c);
   const srText = `${label.replace(/<[^>]+>/g, '')} ${Math.max(0, Math.round(((trip.stage === 'prep' ? c.legs[i].boardT - walkOf(0) * 60000 : trip.stage === 'go' ? c.legs[i].boardT : (c.legs[i]?.alightT || T0)) - T0) / 60000))} ${L('分鐘', 'min')}`;
-  const sig = [label, lines.join('|').replace(/<b class="dyn-m">\d+<\/b>/g, ''), btns.map(b => b[0]).join(','), alert, note, prog, wantWake, lowBatt, S.set.awake].join('§');
+  const pbTargets = trip.stage !== 'done' ? planBTargets() : null;
+  const bestB = pbTargets ? planBList[0] : null;
+  const bSave = bestB ? Math.round((c.arriveT - bestB.arriveT) / 60000) : 0;
+  const pbHot = !!(bestB && ((shiftMsg && now() < shiftUntil) || bSave >= 3));
+  const pbKey = !pbTargets ? '0' : bestB ? bestB.legs.map(x => x.key).join('+') + '@' + Math.round(bestB.arriveT / 60000) + ':' + (pbHot ? 1 : 0) : (planBBusy ? 'busy' : 'idle');
+  const pbTxt = bestB
+    ? L(`走咗車／塞車？Plan B：${bestB.legs.map(rname).join(' → ')}（約 ${hhmm(bestB.arriveT)} 到${bSave >= 2 ? `，快 ${bSave} 分鐘` : ''}）`, `Missed / traffic? Plan B: ${bestB.legs.map(rname).join(' → ')} (~${hhmm(bestB.arriveT)}${bSave >= 2 ? `, ${bSave}m faster` : ''})`)
+    : L('走咗車／塞車？一鍵搵 Plan B 替代路線', 'Missed bus / traffic? Switch to Plan B');
+  const sig = [label, lines.join('|').replace(/<b class="dyn-m">\d+<\/b>/g, ''), btns.map(b => b[0]).join(','), alert, note, prog, wantWake, lowBatt, S.set.awake, pbKey].join('§');
   const box = $('trip');
   // 只喺內容真係變咗先成塊重畫；平時每秒淨係換倒數數字，掣唔會被重建（唔會食咗撳掣，讀屏焦點唔會走）
   if (force || sig !== lastSig || !box.querySelector('.trip-big')) {
@@ -278,6 +291,7 @@ function paint(force){
       <div class="trip-lines">${lines.filter(Boolean).map(x => `<p>${x}</p>`).join('')}</div>
       <div class="trip-btns">${btns.map(([a, k, ic, t]) => `<button class="tb ${k}" data-a="${a}" type="button">${ic}<span>${t}</span></button>`).join('')}</div>
       ${note ? `<p class="trip-note">${esc(note)}${IOS ? L('。iPhone 鎖咗機就唔會響。', '. iPhone won’t alert while locked.') : ''}</p>` : ''}
+      ${pbTargets ? `<button class="trip-cal planb${pbHot ? ' hot' : ''}" data-a="planb" type="button">${icon.swap}<span>${esc(pbTxt)}</span></button>` : ''}
       ${trip.stage === 'prep' ? `<button class="trip-cal" data-a="buf" type="button">${icon.walk}<span>${L(`額外預留 +${trip.buf || 0} 分鐘（天橋、紅綠燈）· 撳一下改`, `Extra time +${trip.buf || 0} min (footbridges, lights) · tap to change`)}</span></button>` : ''}
       ${trip.stage !== 'done' && trip.to ? `<button class="trip-cal" data-a="share" type="button">${icon.share}<span>${L('分享行程俾屋企人／朋友（WhatsApp）', 'Share my trip (WhatsApp)')}</span></button>` : ''}
       ${trip.stage !== 'done' ? `<button class="trip-cal" data-a="cal" type="button">${icon.bell}<span>${IOS ? L('加入行事曆提醒（鎖機都會響）', 'Add calendar alarms (work when locked)') : L('加入行事曆提醒', 'Add calendar alarms')}</span></button>` : ''}
@@ -301,6 +315,8 @@ function xferLine(c, i){
   if (miss) s += L(`：${Y(miss.t)} 嗰班（${inM(miss.t)} 分鐘後）<b class="late">趕唔切</b>，搭 ${Y(nxt.boardT)} 嗰班（${inM(nxt.boardT)} 分鐘後）`,
     `: the ${Y(miss.t)} (in ${inM(miss.t)} min) is <b class="late">too soon</b>, take the ${Y(nxt.boardT)} (in ${inM(nxt.boardT)} min)`);
   else s += L(`：<b class="go">趕得切</b> ${Y(nxt.boardT)} 嗰班（${inM(nxt.boardT)} 分鐘後${nxt.est ? '，估計' : ''}）`, `: <b class="go">you’ll make</b> the ${Y(nxt.boardT)} (in ${inM(nxt.boardT)} min${nxt.est ? ', est.' : ''})`);
+  const tip = (nx.co === 'mtr' || trip.legs[i].co === 'mtr') ? mtrTip(nx.board) : '';
+  if (tip) s += `<br><small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>`;
   return s;
 }
 function progress(c){
@@ -335,7 +351,76 @@ document.addEventListener('click', e => {
     else trip.stage = 'done';
     save(); load(); paint();
   } else if (a === 'other') other();
+  else if (a === 'planb') openPlanB();
 });
+
+const legSig = o => (o?.legs || []).map(x => x.key + '@' + x.board + '>' + x.alight).join('|');
+function planBTargets(){
+  if (!trip) return null;
+  const to = trip.alts?.to || (trip.to?.lat != null ? trip.to : null);
+  if (!to) return null;
+  const cur = pos || S.gpsFix;
+  let from = trip.stage === 'prep'
+    ? (trip.alts?.from || (cur?.lat != null ? {lat: cur.lat, lng: cur.lng, here: true, label: L('而家位置', 'Current location')} : null))
+    : (cur?.lat != null ? {lat: cur.lat, lng: cur.lng, here: true, label: L('而家位置', 'Current location')} : null);
+  if (!from && trip.stage !== 'prep') {
+    const l = trip.legs[trip.li], pt = stopLoc(trip.stage === 'go' ? l?.board : l?.alight);
+    from = pt ? {lat: pt.lat, lng: pt.lng, label: stopName(trip.stage === 'go' ? l.board : l.alight)} : trip.alts?.from || null;
+  }
+  return from ? {from, to} : null;
+}
+async function loadPlanB(force){
+  if (!trip || trip.stage === 'done' || planBBusy) return;
+  if (!force && planBList.length && now() - planBAt < 60000) return;
+  const tg = planBTargets(); if (!tg) return;
+  planBBusy = true;
+  try {
+    const curSig = legSig(trip);
+    const opts = await planTrip(tg.from, tg.to, 6, {sort: 'fast'});
+    planBList = (opts || []).filter(o => o.legs?.length && legSig(o) !== curSig).slice(0, 4);
+    planBAt = now();
+  } catch {}
+  finally {
+    planBBusy = false;
+    if (trip && shown) paint();
+  }
+}
+function openPlanB(){
+  const tg = planBTargets();
+  if (!tg) { toast(L('未搵到起終點位置，試下「揀第二班」', 'Location unavailable — try Another bus')); return; }
+  const curArr = chain().arriveT || now();
+  const render = card => {
+    const box = card.querySelector('#planBList'); if (!box) return;
+    if (!planBList.length) {
+      box.innerHTML = planBBusy
+        ? `<p class="loading">${L('搵緊最快替代路線…', 'Finding fastest Plan B routes…')}</p>`
+        : `<p class="hint">${L('暫時搵唔到其他替代路線，可以睇下下一班幾時到', 'No other alternative routes right now — check the next bus')}</p>`;
+      return;
+    }
+    box.innerHTML = planBList.map((o, k) => {
+      const df = Math.round((o.arriveT - curArr) / 60000);
+      const dTag = df <= -2 ? ` · <b class="go">${L(`快 ${-df} 分鐘`, `${-df} min faster`)}</b>`
+        : df >= 2 ? ` · ${L(`遲 ${df} 分鐘`, `${df} min later`)}`
+        : ` · ${L('時間相若', 'similar ETA')}`;
+      return `<button class="pick" type="button" data-k="${k}"><span class="pk-t">${hhmm(o.arriveT)}</span><span class="pk-m"><span class="legs">${legChips(o)}</span><small>${L(`${hhmm(o.leaveT)} 出門`, `leave ${hhmm(o.leaveT)}`)}${dTag}</small></span></button>`;
+    }).join('');
+  };
+  openSheet(`<h2 class="sh-title">${L('走咗車／塞車？Plan B 替代路線', 'Missed bus / traffic? Plan B')}</h2>
+    <p class="hint">${L(`由「${esc(tg.from.label || L('而家位置', 'Current location'))}」去「${esc(tg.to.label || L('目的地', 'Destination'))}」· 一撳即轉新行程倒數`, `From ${esc(tg.from.label || 'current location')} to ${esc(tg.to.label || 'destination')} · tap to switch`)}</p>
+    <div class="picks" id="planBList"></div>`, card => {
+    render(card);
+    if (!planBList.length || now() - planBAt > 25000) loadPlanB(true).then(() => render(card));
+    card.querySelector('#planBList').onclick = e => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const o = planBList[+b.dataset.k]; if (!o) return;
+      const altsKeep = trip?.alts || {from: tg.from, to: tg.to};
+      closeSheet(() => {
+        startTrip({...toTrip(o, tg.from, tg.to), alts: altsKeep});
+        toast(L('已切換到 Plan B', 'Switched to Plan B'));
+      });
+    };
+  });
+}
 
 function other(){
   const c = chain(), i = trip.li, l = trip.legs[i], list = (lists[i]?.list || []).filter(e => mins(e.t) >= 0);

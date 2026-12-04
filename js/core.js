@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 40;
+export const APP_VER = 41;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -211,6 +211,37 @@ export const MTR_XFER = {
   MOK: 1, PRE: 1, YMT: 1, NOP: 1, YAT: 1, TIK: 1, LAK: 1, TKO: 1
 };
 export const mtrXferMin = id => MTR_XFER[id] ?? 2;
+// 港鐵主要轉車站月台／車卡／通道貼士（提示跨月台或長通道轉乘）
+export const MTR_TIPS = {
+  MOK: () => L('跨月台轉車：觀塘綫 ↔ 荃灣綫行過對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Kwun Tong ↔ Tsuen Wan opposite platform (~1 min)'),
+  PRE: () => L('跨月台轉車：觀塘綫 ↔ 荃灣綫對面月台即達（近中段車卡最快）', 'Cross-platform transfer: Kwun Tong ↔ Tsuen Wan opposite platform (mid cars fastest)'),
+  YMT: () => L('需上下層轉乘：建議企近扶手電梯車廂落／上月台（約 1–2 分鐘）', 'Multi-level transfer: stay near platform escalators (~1–2 min)'),
+  ADM: () => L('四綫大站：港島／荃灣綫轉東鐵／南港島綫須搭長電梯落底層（預 4–5 分鐘）', '4-line hub: Island/Tsuen Wan ↔ East Rail/South Island uses deep escalators (allow 4–5 min)'),
+  CEN: () => L('經收費區長通道及自動行人道往返中環／香港站（預 5–6 分鐘）', 'Central ↔ Hong Kong link via moving-walkway tunnel (allow 5–6 min)'),
+  HOK: () => L('經收費區長通道及自動行人道往返香港／中環站（預 5–6 分鐘）', 'Hong Kong ↔ Central link via moving-walkway tunnel (allow 5–6 min)'),
+  TST: () => L('經長地下行人隧道往返尖沙咀／尖東站（有自動行人道，預 6 分鐘）', 'TST ↔ East TST via long moving-walkway subway (allow 6 min)'),
+  ETS: () => L('經長地下行人隧道往返尖東／尖沙咀站（有自動行人道，預 6 分鐘）', 'East TST ↔ TST via long moving-walkway subway (allow 6 min)'),
+  MEF: () => L('荃灣綫 ↔ 屯馬綫需經長轉乘通道及電梯（預 5 分鐘）', 'Tsuen Wan ↔ Tuen Ma uses a long connecting passage (allow 5 min)'),
+  HUH: () => L('東鐵綫 ↔ 屯馬綫屬上下層轉乘，跟「轉綫」指示搭扶手電梯（預 3–4 分鐘）', 'East Rail ↔ Tuen Ma multi-level transfer — follow escalator signs (allow 3–4 min)'),
+  HOM: () => L('觀塘綫 ↔ 屯馬綫相隔多層，須經長扶手電梯或𨋢轉乘（預 4 分鐘）', 'Kwun Tong ↔ Tuen Ma spans deep levels via long escalators (allow 4 min)'),
+  KOT: () => L('東鐵綫 ↔ 觀塘綫經大堂或通道轉乘，繁忙時間建議預 3–4 分鐘', 'East Rail ↔ Kwun Tong via concourse/subway (allow 3–4 min in peak)'),
+  DIH: () => L('觀塘綫 ↔ 屯馬綫經大堂扶手電梯轉乘，近中段車卡較快（預 3 分鐘）', 'Kwun Tong ↔ Tuen Ma via concourse escalators (mid-train faster, allow 3 min)'),
+  TAW: () => L('東鐵綫 ↔ 屯馬綫經月台層天橋／大堂轉乘（預 2–3 分鐘）', 'East Rail ↔ Tuen Ma via platform bridge/concourse (allow 2–3 min)'),
+  NAC: () => L('東涌綫 ↔ 屯馬綫經大堂扶手電梯轉乘（預 3 分鐘）', 'Tung Chung ↔ Tuen Ma via concourse escalators (allow 3 min)'),
+  LAK: () => L('跨月台轉車：荃灣綫 ↔ 東涌綫行過對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Tsuen Wan ↔ Tung Chung opposite platform (~1 min)'),
+  YAT: () => L('跨月台轉車：觀塘綫 ↔ 將軍澳綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Kwun Tong ↔ Tseung Kwan O opposite platform (~1 min)'),
+  TIK: () => L('跨月台轉車：觀塘綫 ↔ 將軍澳綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Kwun Tong ↔ Tseung Kwan O opposite platform (~1 min)'),
+  TKO: () => L('往康城／寶琳分岔站：請留意月台目的地顯示屏及廣播（約 1–2 分鐘）', 'LOHAS Park / Po Lam split: check platform destination displays (~1–2 min)'),
+  NOP: () => L('跨月台轉車：港島綫 ↔ 將軍澳綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Island ↔ Tseung Kwan O opposite platform (~1 min)'),
+  QUB: () => L('港島綫 ↔ 將軍澳綫屬深層長通道轉乘，比北角站轉慢（預 4–5 分鐘）', 'Island ↔ Tseung Kwan O uses deep passages — slower than North Point (allow 4–5 min)'),
+  SUN: () => L('跨月台轉車：東涌綫 ↔ 迪士尼綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Tung Chung ↔ Disneyland Resort (~1 min)'),
+  TSY: () => L('東涌綫 ↔ 機場快綫上下層轉乘，留意機場快綫須另付車費（約 2–3 分鐘）', 'Tung Chung ↔ Airport Express across levels (separate AEL fare, ~2–3 min)')
+};
+export function mtrTip(sta){
+  const code = String(sta?.id || sta || '').replace(/^mtr:/i, '').toUpperCase();
+  const fn = MTR_TIPS[code];
+  return fn ? fn() : '';
+}
 export const isAirportBus = r => !!r && /^(?:A|NA)\d/.test(r.route || '') && r.co?.some(c => c === 'ctb' || c === 'kmb' || c === 'nlb');
 // 出門要幾耐（分鐘）同原因。由車站／港鐵站出發 = 0
 let doorMemo = {k: '', t: 0, v: null};

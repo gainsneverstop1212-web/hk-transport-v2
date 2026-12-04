@@ -1,6 +1,6 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
-  hhmm, mins, now, toast, nextDepAfter, isMtrStation, mtrXferMin, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
+  hhmm, mins, now, toast, nextDepAfter, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {attachPicker, go, on, places, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin} from './map.js';
@@ -519,12 +519,13 @@ export function steps(o){
         : L(`出門，${dTxt}行 ${w0} 分鐘去 ${esc(stopName(l.board))}`, `Leave, ${dTxt}walk ${w0} min to ${esc(stopName(l.board))}`);
       out.push(`<li><b>${hhmm(o.leaveT)}</b> ${goTxt}</li>`);
     } else {
+      const tip = l.co === 'mtr' ? mtrTip(l.board) : '';
       const xTxt = l.walk
         ? L(`行 ${l.walk} 分鐘去 ${esc(stopName(l.board))} 轉車`, `Walk ${l.walk} min to ${esc(stopName(l.board))}`)
         : l.xferMin
           ? L(`喺 ${esc(stopName(l.board))} 站內轉綫（步行約 ${l.xferMin} 分鐘）`, `Change lines at ${esc(stopName(l.board))} (~${l.xferMin} min walk)`)
           : L(`喺 ${esc(stopName(l.board))} 轉車`, `Change at ${esc(stopName(l.board))}`);
-      out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}</li>`);
+      out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}${tip ? `<small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>` : ''}</li>`);
     }
     out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘`, `${nStops} stops, ~${ride} min`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet — estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work — take whichever comes first`) : ''}</small></li>`);
     out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}</li>`);
