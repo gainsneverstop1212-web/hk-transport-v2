@@ -66,13 +66,15 @@ async function boot(){
   // 請瀏覽器唔好喺空間唔夠時清走 app 資料（常用地點、設定）；iPhone 加咗去主畫面效果最好
   try { navigator.storage?.persist?.(); } catch {}
   initNearby(); initRoute(); initPlan(); initSaved(); initNews(); initTrip(); initAlerts();
-  // 而家係你平時出門前後：直接開常用頁（出門倒數），唔使自己揀
+  // 預設長期開啟實時定位：有上次 GPS 位置先即時顯示，同時背景啟動持續定位（除非用家刻意揀咗手動地點或者拒絕咗權限）
+  const wantGps = store.get('gpsWant', true);
+  const lastGps = store.get('lastGps', null);
   const saved = store.get('place', null);
-  if (saved) setHere({...saved, mode: 'manual'});
+  if (wantGps && lastGps) setHere({...lastGps, label: L('你嘅位置', 'Your location'), mode: 'gps'});
+  else if (saved) setHere({...saved, mode: 'manual'});
   go(dueCommute() ? 'saved' : store.get('tab', 'near'));
-  // 舊版 iPhone Safari 答唔到「有冇定位權限」：之前用過 GPS 就照開，唔好停留喺上次手動揀嘅地點
-  const autoGps = () => { if (store.get('gpsUsed', false)) startGps(); };
-  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted') startGps(); else if (p.state !== 'denied' && p.state !== 'prompt') autoGps(); }).catch(autoGps);
+  const autoGps = () => { if (wantGps || store.get('gpsUsed', false)) startGps(); };
+  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted' || (wantGps && p.state !== 'denied')) startGps(); }).catch(autoGps);
   else autoGps();
   window.addEventListener('online', () => { S.online = true; });
   window.addEventListener('offline', () => { S.online = false; });

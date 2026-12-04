@@ -7,37 +7,44 @@ export const emit = (n, d) => bus.dispatchEvent(new CustomEvent(n, {detail: d}))
 export const on = (n, f) => bus.addEventListener(n, e => f(e.detail));
 
 /* ---------- 位置 ---------- */
-let watchId = null, roughT = null, retryT = null;
+let watchId = null, roughT = null, retryT = null, guardT = null, lastFix = 0, gpsWant = false;
 export function setHere(p){
   S.here = p;
-  if (p.mode === 'manual') store.set('place', {lat: p.lat, lng: p.lng, label: p.label});
+  if (p.mode === 'manual') store.set('place', {lat: p.lat, lng: p.lng, label: p.label, kind: p.kind || null, noDoor: !!p.noDoor});
+  else if (p.mode === 'gps') store.set('lastGps', {lat: p.lat, lng: p.lng, acc: p.acc, at: p.at});
   emit('here', p);
 }
-export function stopGps(){
+export function stopGps(manual = true){
+  if (manual) { gpsWant = false; store.set('gpsWant', false); }
   if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-  clearTimeout(roughT); clearTimeout(retryT); roughT = retryT = null;
-  emit('gps', 'off');
+  clearTimeout(roughT); clearTimeout(retryT); clearInterval(guardT);
+  roughT = retryT = guardT = null;
+  if (manual) emit('gps', 'off');
 }
 export function gpsOn(){ return watchId != null; }
-// 定位策略（解決「開咗定位都唔準」）：
-// · 手機頭一兩秒通常只係用 Wi-Fi／電話網絡估個大概（誤差幾百米）：太粗略嘅位置先等幾秒，等 GPS 收到衛星
-// · 新位置要準過而家嗰個，或者真係行咗一段路，先會取代；唔會俾一個 Wi-Fi 估算蓋過準確嘅 GPS 位置
-// · 室內、港鐵站 GPS 慢：timeout 唔會停定位，會繼續等
-// · 唔用舊位置（maximumAge: 0）
-const ROUGH = 150, WAIT_ROUGH = 6000;
-export function startGps(){
+// 長期實時定位策略（針對香港高樓環境 + iOS Safari / Android Chrome 背景休眠）：
+// · 開住 watchPosition 持續追蹤，加 20 秒心跳監察（iPhone/Android 靜默斷線時自動重啟）
+// · 返嚟 app（visibilitychange / pageshow / online）自動續連並即刻補一次定位
+// · 行郁超過 ~12–40 米（視乎精度）即刻更新附近車站，唔會卡死喺舊位置
+// · 室內、港鐵站 GPS 慢：timeout 唔會停定位，繼續等
+const ROUGH = 150, WAIT_ROUGH = 5000;
+const GPS_OPTS = {enableHighAccuracy: true, maximumAge: 5000, timeout: 20000};
+export function startGps(force = false){
   if (!('geolocation' in navigator)) { toast(L('呢部機唔支援定位', 'Location not supported')); return; }
-  stopGps(); emit('gps', 'busy');
-  let pending = null, lastFix = 0;
+  gpsWant = true; store.set('gpsWant', true);
+  if (watchId != null && !force) return;
+  stopGps(false); emit('gps', S.here?.mode === 'gps' ? 'on' : 'busy');
+  let pending = null;
+  lastFix = Date.now();
   const use = p => { clearTimeout(roughT); roughT = null; pending = null; setHere(p); store.set('gpsUsed', true); };
   const onPos = pos => {
     const c = pos.coords;
     const p = {lat: c.latitude, lng: c.longitude, acc: c.accuracy, at: pos.timestamp || Date.now(), label: L('你嘅位置', 'Your location'), mode: 'gps'};
     lastFix = Date.now();
     S.gpsFix = p; emit('fix', p);
-    if (!inHK(p)) { stopGps(); emit('gps', 'outside'); return; }
+    if (!inHK(p)) { stopGps(true); emit('gps', 'outside'); return; }
     const cur = S.here?.mode === 'gps' ? S.here : null;
-    // 未有 GPS 位置：粗略嘅先等一陣，期間有準啲嘅就即刻用
+    // 未有 GPS 位置：粗略嘅先等幾秒，期間有準啲嘅就即刻用
     if (!cur) {
       if (p.acc <= ROUGH) { emit('gps', 'on'); use(p); return; }
       if (!pending || p.acc < pending.acc) pending = p;
@@ -47,27 +54,41 @@ export function startGps(){
     }
     emit('gps', p.acc > ROUGH ? 'rough' : 'on');
     const moved = dist(cur, p), age = Date.now() - (cur.at || 0);
-    const better = p.acc <= cur.acc * 0.85 + 3;                       // 準咗
-    const walked = moved > Math.max(25, (cur.acc + p.acc) * 0.8);     // 真係郁咗，唔係誤差跳動
-    const stale = age > 45000 && p.acc <= Math.max(cur.acc * 1.6, 60);   // 舊位置太耐冇更新
+    const better = p.acc <= cur.acc * 0.85 + 3;                                     // 精度改善
+    const walked = moved > Math.max(12, Math.min(40, (cur.acc + p.acc) * 0.45));    // 香港市區行郁 12–40 米即更新
+    const stale = age > 20000 && p.acc <= Math.max(cur.acc * 1.8, 80);              // 超過 20 秒定期刷新
     if (!(better || walked || stale)) return;
-    if (moved > 15) setHere(p);
+    if (moved > 12) setHere(p);
     else { Object.assign(S.here, {acc: p.acc, at: p.at, lat: better ? p.lat : S.here.lat, lng: better ? p.lng : S.here.lng}); emit('acc', p); }
   };
+  const restart = () => {
+    if (!gpsWant) return;
+    if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    watchId = navigator.geolocation.watchPosition(onPos, onErr, GPS_OPTS);
+  };
   const onErr = err => {
-    if (err.code === 1) { store.del('gpsUsed'); stopGps(); emit('gps', 'denied'); return; }   // 拒絕咗就唔好下次開 app 再自動問
-    // timeout／暫時攞唔到：唔停，繼續等；太耐冇位置就重新開一次（部分 iPhone timeout 之後唔會再報位置）
+    if (err.code === 1) { store.del('gpsUsed'); stopGps(true); emit('gps', 'denied'); return; }   // 拒絕咗就唔好下次開 app 再自動問
     if (S.here?.mode !== 'gps') emit('gps', 'busy');
     clearTimeout(retryT);
-    retryT = setTimeout(() => {
-      if (watchId == null || Date.now() - lastFix < 25000) return;
-      navigator.geolocation.clearWatch(watchId);
-      watchId = navigator.geolocation.watchPosition(onPos, onErr, OPTS);
-    }, 3000);
+    retryT = setTimeout(() => { if (gpsWant && Date.now() - lastFix > 15000) restart(); }, 3000);
   };
-  const OPTS = {enableHighAccuracy: true, maximumAge: 0, timeout: 30000};
-  watchId = navigator.geolocation.watchPosition(onPos, onErr, OPTS);
+  watchId = navigator.geolocation.watchPosition(onPos, onErr, GPS_OPTS);
+  // 即刻補一次快速定位（部分手機 watchPosition 第一次出值偏慢）
+  navigator.geolocation.getCurrentPosition(onPos, () => {}, {enableHighAccuracy: true, maximumAge: 10000, timeout: 10000});
+  // 心跳監察：手機由地底／背景返嚟時 watchPosition 可能靜默停咗，每 20 秒檢查一次並自動重連
+  guardT = setInterval(() => {
+    if (!gpsWant || document.hidden) return;
+    if (Date.now() - lastFix > 25000) restart();
+  }, 20000);
 }
+// 手機解鎖、切返嚟 app 或恢復網絡：如果開緊長期定位，自動重連並即刻刷新位置
+function resumeGps(){
+  if (!gpsWant || document.hidden) return;
+  if (watchId == null || Date.now() - lastFix > 15000) startGps(true);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeGps(); });
+window.addEventListener('pageshow', resumeGps);
+window.addEventListener('online', resumeGps);
 
 /* ---------- 收藏 ---------- */
 export const favs = new Map(store.get('favs2', []));

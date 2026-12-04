@@ -30,7 +30,7 @@ export function initNearby(){
   </div></section>
   <div class="wrap"><div id="nstatus"></div><div id="nmap" class="bigmap" hidden></div><div id="board" class="board"></div></div>`;
 
-  $('gpsBtn').onclick = startGps;
+  $('gpsBtn').onclick = () => startGps(true);
   attachPicker($('nq'), $('nres'), p => { stopGps(); setHere({...p, mode: 'manual'}); }, {places: true, saved: true});
   $('chips').innerHTML = PRESETS.filter(([c]) => S.DB.stopList[c]).map(([c, zh, en]) => `<button class="chip" type="button" data-c="${c}">${L(zh, en)}</button>`).join('');
   $('chips').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const s = stopLoc(b.dataset.c); stopGps(); setHere({lat: s.lat, lng: s.lng, label: b.textContent + L('站', ' Stn'), mode: 'manual', kind: 'stop', noDoor: true}); };
@@ -49,7 +49,10 @@ export function initNearby(){
   on('here', p => { maxGroups = 14; paintLoc(); makeGroups(); });
   on('acc', paintLoc);
   on('gps', st => {
-    $('gpsBtn').toggleAttribute('aria-busy', st === 'busy' || (st === 'rough' && S.here?.mode !== 'gps'));
+    const btn = $('gpsBtn'), liveTracking = st === 'on' || (st === 'rough' && S.here?.mode === 'gps');
+    btn.toggleAttribute('aria-busy', st === 'busy' || (st === 'rough' && S.here?.mode !== 'gps'));
+    btn.classList.toggle('tracking', liveTracking);
+    btn.querySelector('span').textContent = liveTracking ? L('追蹤中', 'Live') : L('定位', 'Locate');
     if (st === 'outside') { $('locName').textContent = L('你而家唔喺香港', 'You are outside Hong Kong'); $('locSub').textContent = L('可以搜尋或者揀一個地點試用', 'Search or pick a place to try'); }
     if (st === 'denied') toast(L('你冇俾定位權限，可以用搜尋或者揀地點。', 'Location permission denied — search or pick a place.'));
     if (st === 'error') toast(L('暫時攞唔到位置', 'Could not get location'));
@@ -71,7 +74,7 @@ function paintLoc(){
   $('v-near').classList.toggle('located', !!h);
   if (!h) { for (const b of $('chips').children) b.setAttribute('aria-pressed', 'false'); return; }
   $('locName').textContent = h.label;
-  $('locSub').textContent = h.mode === 'gps' ? L(`GPS 定位 · 誤差約 ±${Math.round(h.acc || 0)} 米`, `GPS · ±${Math.round(h.acc || 0)} m`) : L('手動揀選 · 撳「定位」改用你嘅位置', 'Picked manually · tap Locate for GPS');
+  $('locSub').textContent = h.mode === 'gps' ? L(`即時定位追蹤中 · 誤差約 ±${Math.round(h.acc || 0)} 米`, `Live GPS tracking · ±${Math.round(h.acc || 0)} m`) : L('手動揀選 · 撳「定位」改用你嘅位置', 'Picked manually · tap Locate for GPS');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(h.mode === 'manual' && h.label === b.textContent + L('站', ' Stn')));
 }
 

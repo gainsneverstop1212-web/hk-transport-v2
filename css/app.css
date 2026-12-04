@@ -728,6 +728,9 @@ body.mapmode .status{padding:8px 0 6px}
 .located #chips .chip[aria-pressed=true]{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
 /* 出門提示嘅落樓備註 */
 .adv-note{font-weight:400;opacity:.8;margin-left:3px}
+/* 長期實時定位追蹤中：掣面加一個脈衝綠點，一眼知開緊即時定位 */
+#gpsBtn.tracking::before{content:"";width:8px;height:8px;border-radius:50%;background:#0c8a3b;box-shadow:0 0 0 0 rgba(12,138,59,.55);animation:gpsPulse 1.8s ease-out infinite}
+@keyframes gpsPulse{0%{box-shadow:0 0 0 0 rgba(12,138,59,.6)}70%{box-shadow:0 0 0 7px rgba(12,138,59,0)}100%{box-shadow:0 0 0 0 rgba(12,138,59,0)}}
 /* 規劃頁附加選項列（點計？ + 避開機場線） */
 .p-opts{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap}
 .p-opts .pinfo{margin:0;flex:1 1 200px}
