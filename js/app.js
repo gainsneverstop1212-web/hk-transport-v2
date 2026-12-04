@@ -62,10 +62,11 @@ async function boot(){
   await new Promise(r => setTimeout(r, 20));
   buildIndex();
   $('boot').remove();
-  initWx(); initAccount();
+  const safe = (name, fn) => { try { fn(); } catch (e) { console.error('init ' + name, e); } };
+  safe('wx', initWx); safe('account', initAccount);
   // 請瀏覽器唔好喺空間唔夠時清走 app 資料（常用地點、設定）；iPhone 加咗去主畫面效果最好
   try { navigator.storage?.persist?.(); } catch {}
-  initNearby(); initRoute(); initPlan(); initSaved(); initNews(); initTrip(); initAlerts();
+  safe('nearby', initNearby); safe('route', initRoute); safe('plan', initPlan); safe('saved', initSaved); safe('news', initNews); safe('trip', initTrip); safe('alerts', initAlerts);
   // 預設長期開啟實時定位：有上次 GPS 位置先即時顯示，同時背景啟動持續定位（除非用家刻意揀咗手動地點或者拒絕咗權限）
   const wantGps = store.get('gpsWant', true);
   const lastGps = store.get('lastGps', null);

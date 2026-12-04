@@ -188,8 +188,9 @@ function draw(){
   const rows = Math.ceil(lets.length / 3);
   kl.style.setProperty('--kh', rows > 4 ? Math.max(34, Math.floor((224 - (rows - 1) * 6) / rows)) + 'px' : '50px');
   if (!q) {
-    const rec = store.get('recentRoutes', []).filter(k => S.DB.routeList[k]);
-    list.innerHTML = (filt === 'all' ? railShortcuts() : '') + (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.map(itemHtml).join('') : `<p class="hint">${L('用下面嘅鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
+    const rawRec = store.get('recentRoutes', []);
+    const rec = (Array.isArray(rawRec) ? rawRec : []).filter(k => S.DB.routeList[k]);
+    list.innerHTML = (filt === 'all' ? railShortcuts() : '') + (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.map(k => itemHtml(k)).join('') : `<p class="hint">${L('用下面嘅鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
     return;
   }
   // 次序：號碼完全一樣排先 → 號碼 → 專營巴士（九巴、城巴）先過小巴 → 正常班先過特別班
@@ -210,10 +211,11 @@ function draw(){
 }
 function itemHtml(k, cos){
   const r = S.DB.routeList[k];
+  const listCo = Array.isArray(cos) ? cos : r.co;
   const special = String(r.serviceType) !== '1' ? `<em>${L('特別班', 'Special')}</em>` : '';
   return `<button class="ritem" type="button" data-key="${esc(k)}">${tilesFor(r)}
     <span class="ri-t"><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${L('由 ', 'From ')}${esc(nm(r.orig))}</small></span>
-    <span class="ri-c">${(cos || r.co).map(coTag).join(' ')}${special}</span></button>`;
+    <span class="ri-c">${listCo.map(coTag).join(' ')}${special}</span></button>`;
 }
 
 /* ---------- 車站到站板（港鐵／輕鐵） ---------- */

@@ -181,7 +181,9 @@ export function closeAll(){ if (stack.length) history.go(-stack.length); }
 /* ---------- 分頁 ---------- */
 const scrollPos = {};
 let curTab = null;
+const VALID_TABS = new Set(['near', 'route', 'plan', 'saved', 'news']);
 export function go(tab){
+  if (!VALID_TABS.has(tab)) tab = 'near';
   if (curTab) scrollPos[curTab] = window.scrollY;
   closeAll();
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== 'v-' + tab;

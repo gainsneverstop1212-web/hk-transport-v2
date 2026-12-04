@@ -444,7 +444,10 @@ const legsSig = o => o.legs.map(l => l.key + l.board).join('>');
 
 /* ---------- 未揀目的地：一撳就計（屋企、公司、常用地點、最近去過） ---------- */
 let quick = [];
-const recent = () => store.get('planRecent', []);
+const recent = () => {
+  const raw = store.get('planRecent', []);
+  return Array.isArray(raw) ? raw.filter(x => x && typeof x === 'object' && isFinite(+x.lat) && isFinite(+x.lng)) : [];
+};
 function rememberDest(p){
   if (!p || p.here || isSavedPlace(p)) return;      // 屋企、公司本身已經有掣，唔使再記
   const r = recent().filter(x => dist(x, p) > 150);
