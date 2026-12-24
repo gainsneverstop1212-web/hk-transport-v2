@@ -319,7 +319,7 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
   if (opt.onQuick && !opt.at && !opt.arriveBy) {
     const m = Object.assign(cycle(), {quick: true}), q = pick.filter(o => !o.walkOnly).map(o => ({...o, legs: o.legs.map(l => ({...l}))}));
     await Promise.all(q.map(o => refine(o, m)));
-    const list = tidy(q.filter(o => !o.dead && !o.legs.some(l => noTimetable(rt(l.key), t0, false))), sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
+    const list = tidy(q.filter(o => !o.dead && !o.legs.some(l => noTimetable(rt(l.key), at0, false))), sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
     if (list.length && !pick.some(o => o.walkOnly)) opt.onQuick(list);
   }
   const memo = Object.assign(cycle(), {hot: !!opt.wait, until: opt.wait ? Date.now() + opt.wait : 0});
