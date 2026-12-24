@@ -1,5 +1,6 @@
 // 港住走 · 開機
 import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, saveSettings, now, syncClockNow, applyTextSize, applyTheme} from './core.js';
+import {nightRailCheck} from './eta.js';
 import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit, placeList, oldPick} from './ui.js';
 import {initHome} from './home.js';
 import {initNearby} from './nearby.js';
@@ -55,7 +56,7 @@ function tick(){
 }
 async function boot(){
   shell(); tick(); setInterval(tick, 1000);
-  syncClockNow().then(tick);
+  syncClockNow().then(tick).then(() => nightRailCheck()).catch(() => {});      // 深夜先會問：今晚港鐵係咪通宵行車（預早問，計路線嗰陣唔使等）
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncClockNow().then(tick); });   // 返嚟就再校一次
   const ld = $('loadTxt');
   // 第一次開喺弱網（月台、𨋢大堂）：20 秒後講清楚發生咩事，俾用家揀繼續等定重試

@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 59;
+export const APP_VER = 60;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -429,14 +429,20 @@ export function lastDepAt(r, co, seq = 0){
 const RAIL_CLOSE = 75, RAIL_OPEN = 345;
 const minOfDay = t => { const d = new Date(t + 288e5); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 export const railOpenAt = t => { const m = minOfDay(t); return !(m >= RAIL_CLOSE && m < RAIL_OPEN); };
+// 節日通宵行車：由實時班次得知邊幾條綫凌晨仲有車（eta.js nightRailCheck），唔靠日曆估。只信 15 分鐘內嘅結果，最遠推算到 3 個鐘後
+const nightRail = {at: 0, on: new Set()};
+export const setNightRail = on => { nightRail.at = now(); nightRail.on = on; };
+export const nightRailSig = () => now() - nightRail.at < 15 * 60000 ? [...nightRail.on].sort().join() : '';
+export const railNight = (r, t) => !railOpenAt(t) && now() - nightRail.at < 15 * 60000 && t - now() < 3 * 3600e3 && nightRail.on.has(r.co[0] + String(r.route).replace('*', ''));
+export const railRuns = (r, t) => railOpenAt(t) || railNight(r, t);
 // 由 t 開始，下一次港鐵／輕鐵有車嘅時間
-export const railNextOpen = t => railOpenAt(t) ? t : t + (RAIL_OPEN - minOfDay(t)) * 60000 - (t % 60000);
+export const railNextOpen = (t, r) => railOpenAt(t) || (r && railNight(r, t)) ? t : t + (RAIL_OPEN - minOfDay(t)) * 60000 - (t % 60000);
 export const hasFreq = r => !!r?.freq && Object.keys(r.freq).length > 0;
 const NIGHT = /^N\d/;                               // 通宵線冇時間表：只當夜晚 11 點到朝早 6 點半有車
 // 某個時間有冇行（有時間表先判斷；巴士冇時間表當有；港鐵、輕鐵按服務時間）
 export function runningAt(r, t){
   const co = r.co?.[0];
-  if (co === 'mtr' || co === 'lightRail') return railOpenAt(t);
+  if (co === 'mtr' || co === 'lightRail') return railRuns(r, t);
   if (!hasFreq(r)) return !NIGHT.test(r.route || '') || minOfDay(t) >= 1380 || minOfDay(t) < 390;
   const base = hkMidnight(), d = Math.floor((t - base) / 864e5), m = Math.floor((t - base - d * 864e5) / 60000);
   return freqDay(r, d).some(x => m >= x.s - 45 && m <= (x.e ?? x.s) + 45);

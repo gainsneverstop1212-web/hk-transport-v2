@@ -1,7 +1,7 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, railNight, railRuns, nightRailSig, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY, hkMidnight} from './core.js';
-import {cycle, etaFor} from './eta.js';
+import {nightRailCheck, cycle, etaFor} from './eta.js';
 import {attachPicker, go, on, places, placeList, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin, roadPath} from './map.js';
 import {startTrip} from './trip.js';
@@ -120,7 +120,7 @@ const isFuture = t => t - now() > 45 * 60000;            // 遲過 45 分鐘：�
 const isDark = t => minDay(t) < 360 || minDay(t) >= 1380;
 // 深夜「而家出發」：冇時間表嘅日間線、觀光巴士、馬場線會霸晒候選位，之後先發現冇車，結果一個方案都冇。先唔考慮，真係搵唔到先放寬
 function bannedAt(t, lenient, fut){
-  const b = Math.floor(t / 900e3) + (fut ? 'f' : '') + (lenient ? 'l' : '');
+  const b = Math.floor(t / 900e3) + (fut ? 'f' : '') + (lenient ? 'l' : '') + nightRailSig();
   if (!banCache.has(b)) {
     const out = new Set();
     for (const [key, r] of Object.entries(S.DB.routeList)) if ((!runningAt(r, t) && !runningAt(r, t + 1800e3)) || ((fut || (isDark(t) && !lenient)) && noTimetable(r, t, lenient))) out.add(key);
@@ -133,7 +133,7 @@ const railKeys = () => railKeyList || (railKeyList = Object.entries(S.DB.routeLi
 // 搜尋結果（未計實時）記 10 分鐘：每分鐘自動更新、揀第二班都唔使重新計一次
 // fut：「幾點前到」要用到埗時間判斷，否則一個鐘後先開嘅行程會揀咗迪士尼散場專車呢類冇時間表嘅線
 export async function staticPlan(from, to, onStep, t0 = now(), radius = R_END, lenient = false, fut = isFuture(t0)){
-  const k = ckey(from, to, t0, radius) + (lenient ? 'l' : '') + (fut ? 'f' : ''), hit = planCache.get(k);
+  const k = ckey(from, to, t0, radius) + (lenient ? 'l' : '') + (fut ? 'f' : '') + nightRailSig(), hit = planCache.get(k);
   if (hit && Date.now() - hit.t < 600000) return hit.res.map(o => ({...o, legs: o.legs.map(l => ({...l}))}));
   const ban = bannedAt(t0, lenient, fut);
   const O = endStops(from, radius), D = endStops(to, radius);
@@ -200,7 +200,7 @@ function latestStart(o, by){
   let t = by - o.walkEnd * 60000;
   for (let i = o.legs.length - 1; i >= 0; i--) {
     const l = o.legs[i], r = rt(l.key), b = t - rideMin(r, l.co, l.bseq, l.aseq) * 60000;
-    if (l.co === 'mtr' || l.co === 'lightRail') { if (!railOpenAt(b)) return null; t = b - avgWait(r, l.co, b) * 60000; }
+    if (l.co === 'mtr' || l.co === 'lightRail') { if (!railRuns(r, b)) return null; t = b - avgWait(r, l.co, b) * 60000; }
     else if (hasFreq(r)) { t = lastDepBefore(r, l.co, l.bseq, b); if (t == null || b - t > 2.5 * 3600e3) return null; }
     else t = b - avgWait(r, l.co, b) * 60000;
     if (i) t -= ((l.walk || 0) + xferOf(o, i)) * 60000;
@@ -226,10 +226,11 @@ export function latestTonight(o){
 // {walk: 分鐘} 或者 {t, o, night}：t = 最遲幾點走（凌晨 2 點後先收嘅當通宵車，唔算尾班），night = 之後嘅通宵車
 export async function lastTonight(from, to){
   const d = walkDist(from, to); if (d < 1200) return {walk: walkMin(d)};
-  const N = nightOf(), T = now(), seen = new Map();
-  for (const t of [N - 75 * 60000, N - 30 * 60000]) for (const o of await staticPlan(from, to, null, Math.max(T, t), R_END, false, true)) if (o.legs.length && !o.legs.some(isNight)) { const k = sigOf(o.legs); if (!seen.has(k)) seen.set(k, o); }
+  await nightRailCheck();
+  const N = nightOf(), T = now(), seen = new Map(), onRail = o => o.legs.some(l => l.co === 'mtr' || l.co === 'lightRail');
+  for (const t of [N - 75 * 60000, N - 30 * 60000]) for (const o of await staticPlan(from, to, null, Math.max(T, t), R_END, false, true)) if (o.legs.length && !o.legs.some(isNight) && !(onRail(o) && !railOpenAt(Math.max(T, t)))) { const k = sigOf(o.legs); if (!seen.has(k)) seen.set(k, o); }
   const c = [...seen.values()].map(o => ({o, t: latestTonight(o)})).filter(x => x.t && x.t < N + 2 * 3600e3), short = Math.min(...c.map(x => x.o.est)), ok = c.filter(x => x.o.est <= short * 1.5 + 15).sort((a, b) => b.t - a.t);
-  const nb = (await staticPlan(from, to, null, Math.max(T, N + 90 * 60000), R_END, false, true)).filter(o => o.legs.length && !o.legs.some(l => l.co === 'mtr' || l.co === 'lightRail')).sort((a, b) => a.est - b.est)[0];
+  const nb = (await staticPlan(from, to, null, Math.max(T, N + 90 * 60000), R_END, false, true)).filter(o => o.legs.length && o.legs.every(l => !(l.co === 'mtr' || l.co === 'lightRail') || railNight(rt(l.key), Math.max(T, N + 90 * 60000)))).sort((a, b) => a.est - b.est)[0];
   return {t: ok[0]?.t || null, o: ok[0]?.o || null, night: nb || null};
 }
 // 倒推完再由頭計一次：就嚟出發就會用到實時班次，如果實時遲過時間表就早啲出門再試
@@ -248,7 +249,7 @@ async function refineBy(o, memo, by){
 const NO_ETA = {list: [], note: '', err: true};
 async function etaBy(memo, l, r){
   if (memo.quick) return NO_ETA;
-  const p = etaFor(memo, l.co, r, l.board, l.bseq), left = memo.until ? Math.max(0, memo.until - Date.now()) : 0;
+  const p = etaFor(memo, l.co, r, l.board, l.bseq, l.aseq), left = memo.until ? Math.max(0, memo.until - Date.now()) : 0;
   let to; const res = memo.until ? await Promise.race([p, new Promise(f => { to = setTimeout(() => { memo.late = true; f(NO_ETA); }, left); })]) : await p;
   clearTimeout(to);
   if (res.err) memo.bad = (memo.bad || 0) + 1; else memo.good = (memo.good || 0) + 1;
@@ -268,11 +269,13 @@ async function refine(o, memo, at){
     const c = res.list.find(e => e.t >= t - 30000);
     let boardT, live = false;
     const rail = l.co === 'mtr' || l.co === 'lightRail';
-    if (c) { boardT = c.t; live = !c.sched; }
+    if (c) { boardT = c.t; live = !c.sched; if (rail && c.t - t > 90 * 60000) o.dead = true; }
     else if (rail) {
       // 港鐵、輕鐵冇時間表：收咗車（大約 01:15–05:45）就等到頭班車；等超過 90 分鐘當冇車
-      const open = railNextOpen(t), nx = open - t < 60000 ? railNext(res.list, t) : null;
+      const open = railNextOpen(t, r), nx = open - t < 60000 ? railNext(res.list, t) : null;
       if (open - t > 90 * 60000) o.dead = true;
+      // 通宵行車但呢個站冇車（例如羅湖、落馬洲）：唔好估
+      if (!future && railNight(r, t) && !res.err && !res.list.length) o.dead = true;
       boardT = nx || Math.max(t, open) + avgWait(r, l.co, t) * 60000;
       o.unsure = true;
     } else {
@@ -328,6 +331,7 @@ export async function planTrip(from, to, limit = 6, opt = {}){
   const sort = opt.sort || 'fast';
   const t0 = opt.at || now();
   const at0 = opt.arriveBy ? Math.max(now(), opt.arriveBy - 3600e3) : t0;
+  await nightRailCheck();
   const first = await tryPlan(from, to, limit, opt, sort, at0, false);
   // 日頭淨係得冇時間表嘅路線（例如馬灣）：放寬再搵一次，會標明係估算
   return first.some(o => !o.walkOnly) || !(isFuture(opt.arriveBy || at0) || isDark(at0)) ? first : tryPlan(from, to, limit, opt, sort, at0, true);

@@ -1,6 +1,6 @@
 // 港住走 · 散水時間：一班人喺出面，逐個計今晚最遲幾點要走先有車返屋企
 // 冇伺服器：朋友住邊只會存喺你部機，分享嘅連結只有聚會地點
-import {S, $, esc, store, L, hhmm, now, dist, inHK, icon, toast, tilesFor, setFlaps} from './core.js';
+import {S, $, esc, store, L, hhmm, now, dist, inHK, icon, toast, tilesFor, setFlaps, routeLabel} from './core.js';
 import {openPage, back, on, emit, places} from './ui.js';
 import {lastTonight, nightOf, planTo} from './plan.js';
 import {pickPlace} from './saved.js';
@@ -51,14 +51,14 @@ async function calc(only){
   }
 }
 const via = o => o.legs.map(l => tilesFor(S.DB.routeList[l.key])).join('<span class="lc-sep" aria-hidden="true">›</span>');
-const names = o => o.legs.map(l => S.DB.routeList[l.key].route).join(L(' 轉 ', ' then '));
+const names = o => o.legs.map(l => routeLabel(S.DB.routeList[l.key])).join(L(' 轉 ', ' then '));
 function rowHtml(r, i){
   const x = res.get(i); let right = '', sub = '';
   if (x?.busy) right = `<small>${L('計緊…', 'Working…')}</small>`;
   else if (x?.err) right = `<small class="late">${L('計唔到', 'Failed')}</small>`;
   else if (x?.walk) right = `<small>${L(`行得返，約 ${x.walk} 分鐘`, `Walkable, ~${x.walk} min`)}</small>`;
   else if (x) {
-    const gone = x.t && x.t <= now(), past = !x.t || gone, after = x.night ? (past ? L(`有通宵車 ${names(x.night)}`, `Night bus ${names(x.night)}`) : L(`之後有通宵車 ${names(x.night)}`, `After that, night bus ${names(x.night)}`)) : past ? L('搵唔到通宵車', 'No night bus found') : L('之後搵唔到通宵車', 'No night bus found after that');
+    const gone = x.t && x.t <= now(), past = !x.t || gone, after = x.night ? (past ? L(`有通宵車 ${names(x.night)}`, `Overnight service: ${names(x.night)}`) : L(`之後有通宵車 ${names(x.night)}`, `After that, overnight service: ${names(x.night)}`)) : past ? L('搵唔到通宵車', 'No night bus found') : L('之後搵唔到通宵車', 'No night bus found after that');
     if (x.t && !gone) { right = `<b>${hhmm(x.t)}</b><small>${L('前走', 'latest')}</small>`; sub = `<div class="mt-v">${via(x.o)}</div>`; }
     else right = `<small class="late">${L('穩陣時間已過', 'Safe time has passed')}</small>`;
     sub += `<p class="lst-n">${after}</p>`;

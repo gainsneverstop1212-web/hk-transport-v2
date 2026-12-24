@@ -137,7 +137,7 @@ async function load(){
   await Promise.all(trip.legs.map(async (l, i) => {
     if (i < trip.li) return;
     const r = S.DB.routeList[l.key];
-    const res = await etaFor(memo, l.co, r, l.board, l.bseq);
+    const res = await etaFor(memo, l.co, r, l.board, l.bseq, l.aseq);
     if (!res.err || !lists[i]) lists[i] = res;
   }));
   paint();

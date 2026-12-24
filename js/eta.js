@@ -1,5 +1,5 @@
 // 港住走 · 實時到站
-import {S, T, L, FERRY, nextDepartures, now, syncClock} from './core.js';
+import {S, T, L, FERRY, nextDepartures, now, syncClock, setNightRail} from './core.js';
 
 // hot：首頁答案要用嘅班次行先，其他（附近車站、消息）排後
 let active = 0, hot = false; const queue = [], first = [];
@@ -46,7 +46,31 @@ const lrtSta = (m, id) => once(m, 'lrt' + id, () => J(`https://rt.data.gov.hk/v1
 const mtrBus = (m, route) => once(m, 'mb' + route, () => J('https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language: S.set.lang === 'en' ? 'en' : 'zh', routeName: route})}));
 
 // 一條路線喺一個站嘅到站時間 → {list:[{t,rmk,sched,plat}], note, err}
-export async function etaFor(memo, co, r, stopId, seq){
+// 凌晨 0:50 至 5:00：每條綫問一個站，睇下平時收咗車嘅時間仲有冇列車（平安夜、除夕等通宵行車）
+// 要同一個方向最少兩班、尾嗰班過咗 1:35 先算；05:15 後嗰啲係第二朝頭班車，唔計
+const NIGHT_STA = {ISL: 'ADM', TWL: 'MOK', KTL: 'KWT', TKL: 'TKO', EAL: 'SHT', TML: 'KSR', TCL: 'TSY', SIL: 'OCP', AEL: 'TSY', DRL: 'SUN'}, NIGHT_LRT = ['LR295', 'LR600', 'LR430', 'LR1'];
+let nightAt = 0, nightJob = null;
+export function nightRailCheck(wait = 4000){
+  const day = Math.floor((now() + 288e5) / 864e5) * 864e5 - 288e5, m = (now() - day) / 60000;
+  if (m < 50 || m >= 300) return Promise.resolve();
+  if (!nightJob && now() - nightAt > 5 * 60000) {
+    const late = t => t > day + 95 * 60000, ok = t => t != null && t > now() - 60000 && t < day + 315 * 60000 && t - now() < 60 * 60000, memo = cycle(), on = new Set(); let good = 0;
+    memo.hot = true;
+    nightJob = Promise.all([
+      ...Object.entries(NIGHT_STA).map(async ([ln, id]) => {
+        const d = await mtrSta(memo, ln, id); if (d.__err || !d.data) return; good++;
+        for (const dir of ['UP', 'DOWN']) { const ts = (d.data[`${ln}-${id}`]?.[dir] || []).map(e => T(e.time)).filter(ok); if (ts.length > 1 && ts.some(late)) on.add('mtr' + ln); }
+      }),
+      ...NIGHT_LRT.map(async id => {
+        const d = await lrtSta(memo, id); if (d.__err) return; good++;
+        for (const p of d.platform_list || []) for (const e of p.route_list || []) { const n = parseInt(e.time_en, 10); if (isFinite(n) && !(e.stop && e.stop !== 0) && late(now() + n * 60000) && ok(now() + n * 60000)) on.add('lightRail' + String(e.route_no).replace('*', '')); }
+      })
+    ]).then(() => { if (good) { setNightRail(on); nightAt = now(); } }).catch(() => {}).finally(() => { nightJob = null; });
+  }
+  return nightJob ? Promise.race([nightJob, new Promise(f => setTimeout(f, wait))]) : Promise.resolve();
+}
+// aseq：落車站。有啲車中途就到總站（例如只到調景嶺、上水），去唔到落車站嗰啲唔計
+export async function etaFor(memo, co, r, stopId, seq, aseq){
   const out = {list: [], note: '', err: false}, bound = r.bound?.[co] || '';
   const add = (t, rmk = '', x = {}) => { if (t != null) out.list.push({t, rmk, sched: x.sched ?? isSched(rmk), ...x}); else if (rmk && !out.note) out.note = rmk; };
   try {
@@ -77,7 +101,7 @@ export async function etaFor(memo, co, r, stopId, seq){
       if (!b && d.routeStatusRemarkTitle) out.note = d.routeStatusRemarkTitle;
     } else if (co === 'mtr') {
       const d = await mtrSta(memo, r.route, stopId); if (d.__err) throw d.__err;
-      const v = d.data?.[`${r.route}-${stopId}`] || {}, after = new Set((r.stops.mtr || []).slice(seq + 1));
+      const v = d.data?.[`${r.route}-${stopId}`] || {}, after = new Set((r.stops.mtr || []).slice(aseq ?? seq + 1));
       for (const e of v[bound.startsWith('U') ? 'UP' : 'DOWN'] || []) if (after.has(e.dest)) add(T(e.time), '', {plat: e.plat, dest: e.dest, sched: false});
       if (!out.list.length && d.isdelay === 'Y') out.note = L('列車服務延誤', 'Train service delayed');
     } else if (co === 'lightRail') {
@@ -85,7 +109,7 @@ export async function etaFor(memo, co, r, stopId, seq){
       for (const p of d.platform_list || []) for (const e of p.route_list || []) {
         if (e.stop && e.stop !== 0) continue;
         if (String(e.route_no).replace('*', '') !== String(r.route).replace('*', '')) continue;
-        if (!(e.dest_ch === r.dest.zh || /circular/i.test(e.dest_en || '') || lrAfter(r, seq).has(e.dest_ch))) continue;
+        if (!(e.dest_ch === r.dest.zh || /circular/i.test(e.dest_en || '') || lrAfter(r, aseq != null ? aseq - 1 : seq).has(e.dest_ch))) continue;
         const te = String(e.time_en || ''), m = /arriv|depart|^-$/i.test(te) ? 0 : parseInt(te, 10);
         if (isFinite(m)) add(now() + m * 60000, '', {plat: p.platform_id, sched: false});
       }
