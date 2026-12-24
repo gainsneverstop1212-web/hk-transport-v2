@@ -1,5 +1,5 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, nextDepAfter, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {attachPicker, go, on, places, savePlaces, openSheet} from './ui.js';
@@ -86,7 +86,7 @@ const estOf = o => { let t = o.walk0 + o.walkEnd + (o.legs.length - 1) * 2; for 
 
 const yieldUI = () => new Promise(r => setTimeout(r, 0));
 const planCache = new Map();
-const ckey = (a, b, t, r) => [a.lat, a.lng, b.lat, b.lng].map(x => x.toFixed(4)).join(',') + '@' + Math.floor(t / 1800e3) + '/' + r;
+const ckey = (a, b, t, r) => [a.lat, a.lng, b.lat, b.lng].map(x => x.toFixed(4)).join(',') + '@' + Math.floor(t / 1800e3) + '/' + r + '/' + S.set.walk;       // 步速一改，行路時間就要重計
 // 某個時間冇行嘅路線（例如凌晨嘅日間巴士、港鐵）：搜尋時唔考慮，免得叫人搭冇開嘅車
 const banCache = new Map();
 function bannedAt(t){
@@ -183,9 +183,9 @@ async function refine(o, memo, at){
     if (c) { boardT = c.t; live = !c.sched; }
     else if (rail) {
       // 港鐵、輕鐵冇時間表：收咗車（大約 01:15–05:45）就等到頭班車；等超過 90 分鐘當冇車
-      const open = railNextOpen(t);
+      const open = railNextOpen(t), nx = open - t < 60000 ? railNext(res.list, t) : null;
       if (open - t > 90 * 60000) o.dead = true;
-      boardT = Math.max(t, open) + avgWait(r, l.co) * 60000;
+      boardT = nx || Math.max(t, open) + avgWait(r, l.co) * 60000;
       o.unsure = true;
     } else {
       // 冇實時班次：用時間表搵下一班，等太耐（超過 2.5 小時）當冇車
@@ -296,7 +296,8 @@ function tidy(list, sort = 'fast'){
   return ok.filter(b => !ok.some(a => a !== b && a.legs.length < b.legs.length && !a.walkOnly
     && a.arriveT <= b.arriveT + 2 * 60000 && a.walkSum <= b.walkSum + walkTol && (b.fareUnknown || a.fareUnknown || a.fare <= b.fare + (sort === 'cheap' ? 0 : 4))));
 }
-export const toTrip = (o, from, to) => ({from, to, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0, xferMin: l.xferMin || 0}))});
+// b0：畫面顯示緊嗰班車，倒數要跟返同一班，唔好一撳就跳去下一班
+export const toTrip = (o, from, to) => ({from, to, b0: o.times?.[0]?.live ? o.times[0].boardT : null, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0, xferMin: l.xferMin || 0}))});
 
 /* ---------- 規劃頁 ---------- */
 // mode：now = 而家出發、later = 揀出發時間、arrive = 幾點前要到
@@ -308,11 +309,11 @@ const hereLabel = () => S.here?.mode === 'manual' && S.here.label ? S.here.label
 const labelOf = p => !p ? '' : p.here ? hereLabel() : p.name ? nm(p.name) || p.label : p.label;
 const saveFT = () => store.set('planFT', {from, to, t: Date.now()});
 const SORT_UI = [['fast', '最早到', 'Earliest arrival', '最早到', 'Earliest'], ['cheap', '最平', 'Cheapest', '最平', 'Cheap'], ['walk', '最少步行', 'Least walking', '少行路', 'Walk'], ['xfer', '最少轉車', 'Fewest changes', '少轉車', 'Direct']];
-const localDT = t => { const d = new Date(t + 288e5); return d.toISOString().slice(0, 16); };
-const fromLocalDT = v => Date.parse(v + ':00+08:00');
+export const localDT = t => { const d = new Date(t + 288e5); return d.toISOString().slice(0, 16); };
+export const fromLocalDT = v => Date.parse(v + ':00+08:00');
 // 人睇嘅日期時間：「今晚 22:30」「聽朝 08:00」「11月28日（六）09:15」
 const dayN = t => Math.floor((t + 288e5) / 864e5);
-function friendlyDT(t){
+export function friendlyDT(t){
   const d = dayN(t) - dayN(now()), h = new Date(t + 288e5).getUTCHours(), tm = hhmm(t);
   if (S.set.lang === 'en') return (d === 0 ? 'today ' : d === 1 ? 'tomorrow ' : new Date(t + 288e5).toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}) + ' ') + tm;
   const part = h < 5 ? '凌晨' : h < 12 ? '朝' : h < 18 ? '' : '晚';
@@ -328,7 +329,7 @@ export function initPlan(){
     if (st && ['now', 'later', 'arrive'].includes(st.mode)) { mode = st.mode; at = st.at || null; }
   } catch {}
   const v = $('v-plan');
-  v.innerHTML = `<div class="wrap">
+  v.innerHTML = `<div class="wrap"><div class="plan-form">
     <h1 class="vh">${L('去邊度？', 'Where to?')}</h1>
     <div class="od">
       <div class="od-f"><span class="od-dot o" aria-hidden="true"></span><div class="search"><input id="pFrom" type="search" autocomplete="off" placeholder="${L('起點', 'From')}" aria-label="${L('起點', 'From')}"><div class="results" id="pFromR"></div></div></div>
@@ -344,7 +345,7 @@ export function initPlan(){
       <details class="pinfo"><summary>${L('最多轉 3 次車 · 點計？', 'Up to 3 changes · how it works')}</summary><p>${L('包括巴士、小巴、港鐵、輕鐵同渡輪。「而家出發」用實時到站計，每分鐘自動更新；「幾點出發」「幾點前到」按時間表估。港鐵、輕鐵大約凌晨 1 點至 6 點冇車，嗰段時間會改搵通宵巴士。車費按「設定」嘅八達通類別（成人／學生／$2 長者）計算，未計轉乘優惠。', 'Covers bus, minibus, MTR, Light Rail and ferries. Leave now uses live arrivals and refreshes every minute; Leave at / Arrive by use timetables. MTR and Light Rail stop roughly 1am–6am, so overnight buses are used then. Fares follow your Settings fare type (Adult / Student / $2 JoyYou), before interchange discounts.')}</p></details>
       <button class="chip sm" id="pNoAir" type="button" aria-pressed="${noAir}">${L('避開機場線', 'No airport bus')}</button>
     </div>
-    <div id="pRes"></div></div>`;
+    </div><div id="pRes"></div></div>`;
   const fi = $('pFrom'), ti = $('pTo');
   const setFrom = p => { from = toPoint(p, p.kind === 'here'); fi.value = labelOf(from); saveFT(); run(); };
   const setTo = p => { to = toPoint(p, p.kind === 'here'); ti.value = labelOf(to); saveFT(); run(); };
@@ -368,7 +369,7 @@ export function initPlan(){
   $('pAt').onchange = e => {
     const v = fromLocalDT(e.target.value); if (isNaN(v)) return;
     // 唔准揀已經過咗嘅時間：自動改返「而家出發」
-    if (v < now() - 60000) { at = null; mode = 'now'; savePlanState(); paintCtl(); toast(L('嗰個時間已經過咗，已改為而家出發', 'That time has passed — switched to Leave now')); run(); return; }
+    if (v < now() - 60000) { at = null; mode = 'now'; savePlanState(); paintCtl(); toast(L('嗰個時間已經過咗，已改為而家出發', 'That time has passed. Switched to Leave now')); run(); return; }
     at = v; savePlanState(); run();
   };
   $('pNoAir').onclick = () => { noAir = !noAir; store.set('planNoAir', noAir); $('pNoAir').setAttribute('aria-pressed', String(noAir)); run(); };
@@ -396,8 +397,10 @@ export function initPlan(){
   // 「而家出發」嘅結果每分鐘用最新實時到站重新計；過咗出門時間嘅方案會自動換走
   setInterval(() => { if (!$('v-plan').hidden && results && !document.hidden) { if (mode === 'now' && Date.now() - lastRun > 60000) run(true); else drawRes(); } }, 20000);
 }
-export function planTo(dest, origin){
+// arriveBy：約人模式帶埋「幾點前到」過嚟
+export function planTo(dest, origin, arriveBy){
   go('plan');
+  if (arriveBy) { mode = 'arrive'; at = arriveBy; savePlanState(); paintCtlRef(); }
   if (origin) from = origin;
   else if ((!from || from.here) && S.here) from = toPoint(S.here, true);
   to = dest; saveFT();
@@ -412,20 +415,20 @@ function progressUI(n){
 const setRes = html => { const el = $('pRes'); el._html = html; el.innerHTML = html; };
 async function run(silent, auto){
   if (!to) { drawEmpty(); return; }
-  if (!from) { results = null; setRes(`<div class="hero"><h1>${L('揀起點', 'Pick a start')}</h1><p>${L('喺上面揀起點，或者喺「附近」頁撳「定位」。', 'Choose a start above, or tap Locate on the Nearby tab.')}</p></div>`); return; }
+  if (!from) { results = null; setRes(`<div class="hero"><h1>${L('揀起點', 'Pick a start')}</h1><p>${L('喺上面揀起點，或者喺「出門」頁撳「定位」。', 'Choose a start above, or tap Locate on the Go tab.')}</p></div>`); return; }
   // 揀咗嘅時間已經過咗（例如頁面開咗好耐）：改返而家出發
-  if (at && at < now() - 60000) { at = null; mode = 'now'; paintCtlRef(); if (!silent) toast(L('揀咗嘅時間已經過咗，改為而家出發', 'Chosen time has passed — showing Leave now')); }
+  if (at && at < now() - 60000) { at = null; mode = 'now'; paintCtlRef(); if (!silent) toast(L('揀咗嘅時間已經過咗，改為而家出發', 'Chosen time has passed. Showing Leave now')); }
   const my = ++token; lastRun = Date.now();
   // 起點同目的地喺同一個位置：唔使搭車
   if (dist(from, to) < 150) {
     results = null;
-    setRes(`<div class="hero"><h1>${L('你已經喺目的地附近', 'You’re already there')}</h1><p>${L('起點同目的地相距唔夠 150 米，行過去就得。想搵其他地方可以改目的地。', 'Start and destination are under 150 m apart — just walk. Change the destination to plan another trip.')}</p></div>`);
+    setRes(`<div class="hero"><h1>${L('你已經喺目的地附近', 'You’re already there')}</h1><p>${L('起點同目的地相距唔夠 150 米，行過去就得。想搵其他地方可以改目的地。', 'Start and destination are under 150 m apart. Just walk. Change the destination to plan another trip.')}</p></div>`);
     return;
   }
   if (!silent) {
     // 清走舊結果：計緊新路線嗰陣，每 20 秒嘅自動更新唔可以將舊方案（用新模式嘅字眼）畫返出嚟，用家亦唔會撳中舊方案開倒數
     open = 0; results = null;
-    setRes(`<div class="loading big"><div class="bigflap" aria-hidden="true">${[...L('計路線', 'PLAN')].map(c => `<span class="f">${c}</span>`).join('')}</div><ol class="psteps" id="pProg"></ol></div>`);
+    setRes(`<div class="loading big"><ol class="psteps" id="pProg"></ol></div>`);
     progressUI(1);
     await new Promise(r => setTimeout(r, 30));               // 等畫面先顯示「計緊」
   }
@@ -459,13 +462,13 @@ function rememberDest(p){
 function drawEmpty(){
   results = null;
   const fav = [];
-  if (places.home) fav.push({ic: '⌂', t: L('屋企', 'Home'), p: {...places.home, label: places.home.label}});
-  if (places.work) fav.push({ic: '▤', t: L('學校／公司', 'School / Work'), p: {...places.work}});
-  for (const c of places.custom || []) fav.push({ic: '★', t: c.label, p: {...c}});
+  if (places.home) fav.push({ic: icon.home, t: L('屋企', 'Home'), p: {...places.home, label: places.home.label}});
+  if (places.work) fav.push({ic: icon.work, t: L('公司／學校', 'Work'), p: {...places.work}});
+  for (const c of places.custom || []) fav.push({ic: icon.place, t: c.label, p: {...c}});
   const rec = recent().filter(r => !fav.some(f => dist(f.p, r) < 150)).slice(0, 5).map(r => ({ic: '', t: r.label, p: r, rec: true}));
   quick = [...fav, ...rec];
-  const btn = (q, i) => `<button class="qk${q.rec ? ' rec' : ''}" type="button" data-q="${i}">${q.rec ? icon.clock : `<span class="qk-i" aria-hidden="true">${q.ic}</span>`}<span class="qk-t"><b>${esc(q.t)}</b>${q.rec || q.t === q.p.label ? '' : `<small>${esc(q.p.label || '')}</small>`}</span></button>`;
-  setRes(`${!from ? `<p class="hint">${L('未有起點：喺上面揀，或者喺「附近」頁撳「定位」。', 'No start yet — pick one above or tap Locate on Nearby.')}</p>` : ''}
+  const btn = (q, i) => `<button class="qk${q.rec ? ' rec' : ''}" type="button" data-q="${i}">${q.rec ? icon.clock : q.ic}<span class="qk-t"><b>${esc(q.t)}</b>${q.rec || q.t === q.p.label ? '' : `<small>${esc(q.p.label || '')}</small>`}</span></button>`;
+  setRes(`${!from ? `<p class="hint">${L('未有起點：喺上面揀，或者喺「出門」頁撳「定位」。', 'No start yet. Pick one above or tap Locate on Go.')}</p>` : ''}
     <h2 class="sec">${L('一撳就計', 'One tap')}</h2>
     ${fav.length ? `<div class="qk-grid">${fav.map((q, i) => btn(q, i)).join('')}</div>` : `<button class="btn-d big" type="button" data-setplaces>${icon.star(false)}<span>${L('設定屋企同學校／公司', 'Set Home and School / Work')}</span></button><p class="hint">${L('設定咗之後，呢度一撳就計到點去。', 'Then they are one tap away here.')}</p>`}
     ${rec.length ? `<h2 class="sec">${L('最近去過', 'Recent')}<button class="btn-d sm sec-x" type="button" data-clearrec>${L('清除', 'Clear')}</button></h2><div class="qk-list">${rec.map((q, k) => btn(q, fav.length + k)).join('')}</div>` : ''}`);
@@ -486,7 +489,7 @@ function suggestHtml(){
   if (!to || to.here || isSavedPlace(to)) return '';
   const k = dkey(to), c = store.get('destCount', {}), no = store.get('destNo', []);
   if ((c[k] || 0) < 3 || no.includes(k)) return '';
-  return `<div class="notice sugg"><p>${L(`你已經查過 ${c[k]} 次去「${esc(labelOf(to))}」，設做常用地點？之後喺「常用」頁一撳就計到。`, `You’ve planned to “${esc(labelOf(to))}” ${c[k]} times — save it? It will be one tap away on Saved.`)}</p>
+  return `<div class="notice sugg"><p>${L(`你已經查過 ${c[k]} 次去「${esc(labelOf(to))}」，設做常用地點？之後一撳就計到。`, `You’ve planned to “${esc(labelOf(to))}” ${c[k]} times. Save it for one-tap planning?`)}</p>
     <div>${!places.home ? `<button class="btn-d sm" data-save="home" type="button">${L('設為屋企', 'Home')}</button>` : ''}${!places.work ? `<button class="btn-d sm" data-save="work" type="button">${L('設為學校／公司', 'School / Work')}</button>` : ''}<button class="btn-d sm" data-save="custom" type="button">${L('加做常用地點', 'Add to places')}</button><button class="btn-d sm" data-save="no" type="button">${L('唔使', 'No thanks')}</button></div></div>`;
 }
 
@@ -528,7 +531,7 @@ export function steps(o){
           : L(`喺 ${esc(stopName(l.board))} 轉車`, `Change at ${esc(stopName(l.board))}`);
       out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}${tip ? `<small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>` : ''}</li>`);
     }
-    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘`, `${nStops} stops, ~${ride} min`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet — estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work — take whichever comes first`) : ''}</small></li>`);
+    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘`, `${nStops} stops, ~${ride} min`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
     out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}</li>`);
   });
   const lastLeg = o.legs[o.legs.length - 1];
@@ -554,13 +557,13 @@ function drawRes(){
     }
   }
   let html;
-  if (failed) html = `<div class="hero"><h1>${L('連唔到網絡', 'Can’t connect')}</h1><p>${L('計唔到路線，唔係因為冇車。請檢查網絡再試。', 'Couldn’t plan the trip — this is a connection problem, not a lack of service.')}</p><button class="btn-y" data-retry type="button">${L('再試一次', 'Try again')}</button></div>`;
-  else if (!results.length) html = `<div class="hero"><h1>${L('搵唔到路線', 'No routes found')}</h1><p>${mode === 'arrive' ? L('喺你揀嘅時間之前到唔切，試下揀遲啲嘅到達時間。', 'Nothing gets you there in time — try a later arrival time.') : L('起點或者目的地附近冇車站，或者嗰個時間冇車行。', 'No stops near either end, or nothing runs at that time.')}</p></div>`;
+  if (failed) html = `<div class="hero"><h1>${L('連唔到網絡', 'Can’t connect')}</h1><p>${L('計唔到路線，唔係因為冇車。請檢查網絡再試。', 'Couldn’t plan the trip. This is a connection problem, not a lack of service.')}</p><button class="btn-y" data-retry type="button">${L('再試一次', 'Try again')}</button></div>`;
+  else if (!results.length) html = `<div class="hero"><h1>${L('搵唔到路線', 'No routes found')}</h1><p>${mode === 'arrive' ? L('喺你揀嘅時間之前到唔切，試下揀遲啲嘅到達時間。', 'Nothing gets you there in time. Try a later arrival time.') : L('起點或者目的地附近冇車站，或者嗰個時間冇車行。', 'No stops near either end, or nothing runs at that time.')}</p></div>`;
   else {
     const sl = SORT_UI.find(x => x[0] === sort) || SORT_UI[0];
     const head = mode === 'arrive' ? L(`${results.length} 個方案 · ${friendlyDT(at)} 前到 · 出門最遲排先（按時間表估）`, `${results.length} options · arrive by ${friendlyDT(at)} · latest departure first (timetable)`)
       : `${L(`${results.length} 個方案 · 按${sl[1]}排`, `${results.length} options · ${sl[2].toLowerCase()} first`)}${mode === 'later' ? ' · ' + L(`${friendlyDT(at)} 出發（按時間表估）`, `leaving ${friendlyDT(at)} (timetable)`) : ' · ' + L('每分鐘自動更新', 'auto-updates every minute')}`;
-    const off = !navigator.onLine ? `<div class="notice"><p>${L('而家冇網絡：以下時間全部係時間表估算，未必準。', 'You’re offline — all times below are timetable estimates.')}</p></div>` : '';
+    const off = !navigator.onLine ? `<div class="notice"><p>${L('而家冇網絡：以下時間全部係時間表估算，未必準。', 'You’re offline. All times below are timetable estimates.')}</p></div>` : '';
     html = off + suggestHtml() + `<p class="lbl pad">${head}</p>` + results.map((o, i) => {
       const tot = Math.max(1, Math.round((o.arriveT - o.leaveT) / 60000)), lv = mins(o.leaveT);
       const xf = Math.max(0, o.legs.length - 1);
@@ -570,7 +573,7 @@ function drawRes(){
       <button class="opt-h" type="button" aria-expanded="${i === open}">
         <span class="opt-arr"><small>${L('約', 'Arrive')}</small>${hhmm(o.arriveT)}<small>${L('到', '')}</small></span>
         <span class="opt-m"><span class="legs">${legChips(o)}</span>
-        <small>${sched ? `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b>` : lv < -1 ? `<b class="late">${L('已過出門時間', 'Leave time passed')}</b>` : lv <= 0 ? `<b class="go">${L('而家出門', 'Leave now')}</b>` : `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b> · ${L(`${lv} 分鐘後`, `in ${lv} min`)}`} · ${L(`全程 ${tot} 分鐘`, `${tot} min door to door`)}${o.legs.length ? ' · ' + (xf ? L(`轉 ${xf} 次車`, `${xf} change${xf > 1 ? 's' : ''}`) : L('直達', 'direct')) : ''}${o.legs.length ? ' · ' + (o.fareUnknown ? (o.fare ? money(o.fare) + L(' + 部分車費未知', ' + some fares unknown') : L('車費未知', 'fare unknown')) : money(o.fare)) : ''}${airTag}${o.walkSum ? ' · ' + L(`行 ${o.walkSum} 分鐘`, `${o.walkSum} min walk`) : ''}${o.unsure && !sched ? ' · <span class="est">' + L('部分時間係估算', 'partly estimated') + '</span>' : ''}</small></span></button>
+        <small>${sched ? `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b>` : lv < -1 ? `<b class="late">${L('已過出門時間', 'Leave time passed')}</b>` : lv <= 0 ? `<b class="go">${L('而家出門', 'Leave now')}</b>` : `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b> · ${L(`${lv} 分鐘後`, `in ${lv} min`)}`}</small><small>${L(`全程 ${tot} 分鐘`, `${tot} min in all`)}${o.legs.length ? ' · ' + (xf ? L(`轉 ${xf} 次車`, `${xf} change${xf > 1 ? 's' : ''}`) : L('直達', 'direct')) : ''}${o.legs.length ? ' · ' + (o.fareUnknown ? (o.fare ? money(o.fare) + L(' + 部分車費未知', ' + some fares unknown') : L('車費未知', 'fare unknown')) : money(o.fare)) : ''}${airTag}${o.walkSum ? ' · ' + L(`行 ${o.walkSum} 分`, `walk ${o.walkSum}`) : ''}${o.unsure && !sched ? ' · <span class="est">' + L('部分時間係估算', 'partly estimated') + '</span>' : ''}</small></span></button>
       ${i === open ? `<div class="opt-x"><ol class="steps">${steps(o)}</ol>${actions(o)}</div>` : ''}
     </article>`;
     }).join('');
@@ -610,7 +613,7 @@ function calReminder(o){
   const url = URL.createObjectURL(new Blob([ics], {type: 'text/calendar;charset=utf-8'}));
   const a = document.createElement('a'); a.href = url; a.download = 'hkgo-leave.ics'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  toast(L('打開檔案就加到行事曆；出門前 5 分鐘會提你', 'Open the file to add it — it alerts 5 min before'), 4500);
+  toast(L('打開檔案就加到行事曆；出門前 5 分鐘會提你', 'Open the file to add it. It alerts 5 min before'), 4500);
 }
 function planMap(o){
   openSheet(`<div class="sh-head"><div><b>${L('行程地圖', 'Trip map')}</b><small>${esc(labelOf(from))} → ${esc(labelOf(to))}</small></div></div><div class="pmap" id="pmap"></div>`, async card => {

@@ -1,6 +1,7 @@
 // 港住走 · 開機
-import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, flaps, saveSettings, now, syncClockNow, applyTextSize} from './core.js';
-import {go, setHere, startGps, gpsOn, on} from './ui.js';
+import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, saveSettings, now, syncClockNow, applyTextSize, applyTheme} from './core.js';
+import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit} from './ui.js';
+import {initHome} from './home.js';
 import {initNearby} from './nearby.js';
 import {initRoute} from './route.js';
 import {initPlan} from './plan.js';
@@ -8,20 +9,21 @@ import {initSaved} from './saved.js';
 import {initNews} from './news.js';
 import {initTrip} from './trip.js';
 import {initWx} from './wx.js';
-import {initAlerts} from './alerts.js';
+import {initAlerts, pushLines} from './alerts.js';
+import {initMeet} from './meet.js';
+import {initPush} from './push.js';
 import {dueCommute} from './habit.js';
 import {initAccount} from './account.js';
 
 const TABS = [
-  ['near', '附近', 'Nearby', '<path d="M12 2 4 21l8-4 8 4z" fill="currentColor"/>'],
+  ['near', '出門', 'Go', '<path d="M5 21V3h9v18M14 12h7m-3-3 3 3-3 3" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="11" cy="12" r="1.2" fill="currentColor"/>'],
   ['route', '路線', 'Routes', '<rect x="4" y="3" width="16" height="15" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4 11h16M7 21v-3M17 21v-3" stroke="currentColor" stroke-width="2"/>'],
   ['plan', '規劃', 'Plan', '<circle cx="6" cy="18" r="2.5" fill="currentColor"/><circle cx="18" cy="6" r="2.5" fill="currentColor"/><path d="M8 18h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5" stroke="currentColor" stroke-width="2" fill="none"/>'],
-  ['saved', '常用', 'Saved', '<path d="M12 2.8l2.8 6 6.5.7-4.9 4.4 1.4 6.4L12 17l-5.8 3.3 1.4-6.4-4.9-4.4 6.5-.7z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
-  ['news', '通告', 'News', '<path d="M4 5h12v14H6a2 2 0 0 1-2-2zM16 9h4v8a2 2 0 0 1-4 0M7 9h6M7 13h6" stroke="currentColor" stroke-width="2" fill="none"/>']
+  ['saved', '我的', 'Me', '<circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4.500 20.500c.8-4 3.600-6 7.500-6s6.700 2 7.500 6" stroke="currentColor" stroke-width="2" fill="none"/>']
 ];
 
 function shell(){
-  applyTextSize();
+  applyTextSize(); applyTheme();
   document.documentElement.lang = S.set.lang === 'en' ? 'en' : 'zh-HK';
   document.title = L('港住走 · 香港巴士港鐵出門倒數', 'Rushing HK · When to leave for your bus & MTR');
   $('foot').innerHTML = L('到站時間來自運輸署 DATA.GOV.HK 及各營辦商開放數據，只供參考。路線整合：<a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">HK Bus Crawling@2021</a>；地圖及地址：地政總署、政府地址查詢服務；商店及地標搜尋：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者（Photon）。電車同紅色小巴暫時冇開放實時數據。',
@@ -29,29 +31,32 @@ function shell(){
   $('tabs').setAttribute('aria-label', L('主選單', 'Main menu'));
   $('trip').setAttribute('aria-label', L('出門倒數', 'Leave countdown'));
   $('alertBar').setAttribute('aria-label', L('你嘅路線消息', 'Alerts for your routes'));
-  if ($('bootH')) { $('bootH').textContent = L('正在準備全港路線資料', 'Preparing Hong Kong route data'); $('loadTxt').textContent = L('第一次開要下載約 8 MB；之後即開，路線資料會喺背景每日更新。', 'First launch downloads about 8 MB; after that it opens instantly and refreshes in the background daily.'); }
+  if ($('bootH')) { $('bootH').textContent = L('正在準備全港路線資料', 'Preparing Hong Kong route data'); $('loadTxt').textContent = L('第一次開要下載約 2 MB；之後即開，路線資料會喺背景每日更新。', 'First launch downloads about 2 MB; after that it opens instantly and refreshes in the background daily.'); }
   $('langBtn').textContent = S.set.lang === 'en' ? '中' : 'EN';
   $('langBtn').setAttribute('aria-label', L('Switch to English', '轉做中文'));
-  $('tabs').innerHTML = TABS.map(([k, zh, en, svg]) => `<button type="button" data-tab="${k}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span>${L(zh, en)}</span></button>`).join('');
+  $('tabs').innerHTML = TABS.map(([k, zh, en, svg]) => `<button type="button" data-tab="${k}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span>${L(zh, en)}</span></button>`).join('') + '<span class="th" aria-hidden="true"></span>';
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
   $('langBtn').onclick = () => { S.set.lang = S.set.lang === 'en' ? 'zh' : 'en'; saveSettings(); location.reload(); };
+  $('newsBtn').setAttribute('aria-label', L('交通消息', 'Traffic news'));
+  $('newsBtn').onclick = () => isTab('news') ? goBack() : go('news');
 }
 let lastHm = '';
 function tick(){
   const hm = new Date(now()).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Hong_Kong'});
   if (hm === lastHm) return;                       // 每秒檢查，但只喺分鐘轉咗先重畫（時鐘唔會遲過 1 秒）
   lastHm = hm;
-  $('clock').innerHTML = flaps(hm);
+  $('clock').textContent = hm;
   $('clock').setAttribute('aria-label', L('現在時間 ', 'Time now ') + hm);
 }
 async function boot(){
   shell(); tick(); setInterval(tick, 1000);
   syncClockNow().then(tick);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncClockNow().then(tick); });   // 返嚟就再校一次
   const ld = $('loadTxt');
   // 第一次開喺弱網（月台、𨋢大堂）：20 秒後講清楚發生咩事，俾用家揀繼續等定重試
-  const slow = setTimeout(() => { const b = $('boot'); if (!b) return; const p = document.createElement('p'); p.className = 'hint'; p.innerHTML = `${L('網絡好慢，第一次要下載全港路線資料（之後唔使）。可以繼續等，或者轉用 Wi-Fi 再試。', 'Slow connection — the first launch downloads all route data (only once). Keep waiting or try again on Wi-Fi.')} <button class="btn-d sm" type="button" onclick="location.reload()">${L('重試', 'Retry')}</button>`; b.querySelector('.hero, div')?.appendChild(p) || b.appendChild(p); }, 20000);
+  const slow = setTimeout(() => { const b = $('boot'); if (!b) return; const p = document.createElement('p'); p.className = 'hint'; p.innerHTML = `${L('網絡好慢，第一次要下載全港路線資料（之後唔使）。可以繼續等，或者轉用 Wi-Fi 再試。', 'Slow connection. The first launch downloads all route data (only once). Keep waiting or try again on Wi-Fi.')} <button class="btn-d sm" type="button" onclick="location.reload()">${L('重試', 'Retry')}</button>`; b.querySelector('.hero, div')?.appendChild(p) || b.appendChild(p); }, 20000);
   try {
-    S.DB = await loadDb(n => { ld.textContent = L(`下載緊路線資料… ${(n / 1048576).toFixed(1)} MB`, `Downloading route data… ${(n / 1048576).toFixed(1)} MB`); });
+    S.DB = await loadDb(n => { $('bootBar').style.transform = `scaleX(${Math.min(.95, n / 8.4e6)})`; ld.textContent = L(`下載緊路線資料… ${(n / 1048576).toFixed(1)} MB`, `Downloading route data… ${(n / 1048576).toFixed(1)} MB`); });
   } catch (e) {
     clearTimeout(slow);
     $('boot').innerHTML = `<div class="hero"><h1>${L('載入唔到路線資料', 'Could not load route data')}</h1><p>${L('請檢查網絡再重新整理。', 'Check your connection and reload.')} (${esc(e.message)})</p></div>`;
@@ -66,14 +71,17 @@ async function boot(){
   safe('wx', initWx); safe('account', initAccount);
   // 請瀏覽器唔好喺空間唔夠時清走 app 資料（常用地點、設定）；iPhone 加咗去主畫面效果最好
   try { navigator.storage?.persist?.(); } catch {}
-  safe('nearby', initNearby); safe('route', initRoute); safe('plan', initPlan); safe('saved', initSaved); safe('news', initNews); safe('trip', initTrip); safe('alerts', initAlerts);
+  safe('nearby', initNearby); safe('home', initHome); safe('route', initRoute); safe('plan', initPlan); safe('saved', initSaved); safe('news', initNews); safe('trip', initTrip); safe('alerts', initAlerts); safe('push', () => initPush(pushLines));
   // 預設長期開啟實時定位：有上次 GPS 位置先即時顯示，同時背景啟動持續定位（除非用家刻意揀咗手動地點或者拒絕咗權限）
   const wantGps = store.get('gpsWant', true);
   const lastGps = store.get('lastGps', null);
   const saved = store.get('place', null);
   if (wantGps && lastGps) setHere({...lastGps, label: L('你嘅位置', 'Your location'), mode: 'gps'});
   else if (saved) setHere({...saved, mode: 'manual'});
-  go(dueCommute() ? 'saved' : store.get('tab', 'near'));
+  // 一開就要有答案：超過 10 分鐘冇用就由首頁開始；啱啱先切走過就留返喺原本嗰頁
+  const tab0 = Date.now() - store.get('tabAt', 0) < 600000 ? store.get('tab', 'near') : 'near';
+  go(dueCommute() || tab0 === 'news' ? 'near' : tab0);      // 通勤時間一開就見到倒數
+  safe('meet', initMeet);
   // 自動開啟長期實時定位（唔使撳「定位」掣；如果未授權而瀏覽器要求先有手勢，首次輕觸畫面都會自動啟動）
   const wantAuto = wantGps && !store.get('gpsDenied', false);
   const autoGps = () => { if (wantAuto) startGps(false, true); };
@@ -82,8 +90,12 @@ async function boot(){
   window.addEventListener('pointerdown', () => {
     if (store.get('gpsWant', true) && !store.get('gpsDenied', false) && !gpsOn() && S.here?.mode !== 'manual') startGps(false, true);
   }, {once: true, passive: true});
-  window.addEventListener('online', () => { S.online = true; });
-  window.addEventListener('offline', () => { S.online = false; });
+  window.addEventListener('online', () => { S.online = true; emit('net'); });
+  window.addEventListener('offline', () => { S.online = false; emit('net'); });
+  // 記低幾時離開，下次開先知要唔要返首頁
+  const left = () => store.set('tabAt', Date.now());
+  window.addEventListener('pagehide', left);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) left(); });
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -100,11 +112,11 @@ export async function checkUpdate(manual){
     if (!live || live <= APP_VER) { if (manual) toast(L(`已經係最新版本（${APP_VER}）`, `Up to date (v${APP_VER})`)); return false; }
     const reg = await navigator.serviceWorker?.getRegistration?.(); await reg?.update?.().catch(() => {});
     const busy = store.get('trip', null) || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-    if (busy && !manual) { toast(L('有新版本，完成之後會自動更新', 'Update ready — will apply when you’re done'), 4000); verAt = 0; return true; }
+    if (busy && !manual) { toast(L('有新版本，完成之後會自動更新', 'Update ready. Will apply when you’re done'), 4000); verAt = 0; return true; }
     toast(L(`更新緊到最新版本（${live}）…`, `Updating to v${live}…`), 2000);
     setTimeout(() => location.reload(), 600);
     return true;
-  } catch { if (manual) toast(L('檢查唔到，請檢查網絡', 'Could not check — check connection')); return false; }
+  } catch { if (manual) toast(L('檢查唔到，請檢查網絡', 'Could not check. Check connection')); return false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 // 禁止放大縮細成個畫面（保留 Leaflet 地圖入面嘅兩指縮放／滾輪縮放）

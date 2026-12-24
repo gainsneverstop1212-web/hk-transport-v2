@@ -10,23 +10,22 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Kaushan+Script&amp;text=%E6%B8%AF%E4%BD%8F%E8%B5%B0RushingHK&amp;display=swap" rel="stylesheet">
+<script>/* 畫面未畫之前定好深淺色，唔會閃一下 */(function(){var t='auto';try{t=(JSON.parse(localStorage.getItem('hkgo:settings'))||{}).theme||'auto'}catch(e){}var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0a0a0b':'#f4f4f2'})()</script>
 <link rel="stylesheet" href="css/app.css">
 <title>港住走 · 朋友嘅行程</title>
 <style>
   body{padding-bottom:24px}
   .sh-wrap{max-width:560px;margin:0 auto;padding:20px 16px;display:grid;gap:16px}
-  .sh-card{background:var(--flap);border-top:3px solid var(--yellow);padding:18px 16px;display:grid;gap:10px}
-  .sh-card .lbl{margin:0;color:var(--grey);font-size:14px}
-  .sh-at{font:800 64px/1 var(--disp);letter-spacing:.02em;color:var(--yellow);margin:0}
-  .sh-to{font:700 22px/1.3 var(--body);margin:0}
-  .sh-line{margin:0;color:#ddd}
-  .sh-live{margin:0;font-size:15px;color:#cfcfcf}
-  .sh-live b{color:var(--white)}
-  .sh-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3ad16b;margin-right:6px;vertical-align:middle;animation:pulse 1.6s infinite}
-  @keyframes pulse{50%{opacity:.3}}
-  @media (prefers-reduced-motion:reduce){.sh-dot{animation:none}}
+  .sh-card{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:24px;display:grid;gap:10px}
+  .sh-card .lbl{margin:0;color:var(--mut);font-size:14px}
+  .sh-at{font:700 76px/1 var(--num);margin:0}
+  .sh-to{font:600 22px/1.3 var(--sans);margin:0}
+  .sh-line{margin:0}
+  .sh-live{margin:0;font-size:15px;color:var(--mut)}
+  .sh-live b{color:var(--ink)}
+  .sh-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:middle}
 </style>
 </head>
 <body>

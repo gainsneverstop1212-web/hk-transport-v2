@@ -33,7 +33,11 @@ const once = (memo, k, f) => { if (!memo.has(k)) memo.set(k, f().catch(e => ({__
 const isSched = s => /原定|預定|預計|scheduled/i.test(s || '');
 const rmkOf = (zh, en) => (S.set.lang === 'en' ? en : zh) || zh || '';
 
-const kmbStop = (m, id) => once(m, 'kmb' + id, () => J(`https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/${id}`));
+// 九巴間中會回傳幾分鐘前嘅快取：舊過 90 秒就用新網址再攞一次
+const kmbStop = (m, id) => once(m, 'kmb' + id, async () => {
+  const u = `https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/${id}`, d = await J(u), g = Date.parse(d.generated_timestamp);
+  return now() - g > 90000 ? J(`${u}?t=${Math.floor(Date.now() / 60000)}`, null, 1).then(x => Date.parse(x.generated_timestamp) > g ? x : d, () => d) : d;
+});
 const gmbStop = (m, id) => once(m, 'gmb' + id, () => J(`https://data.etagmb.gov.hk/eta/stop/${id}`));
 const mtrSta = (m, line, id) => once(m, `mtr${line}${id}`, () => J(`https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=${line}&sta=${id}&lang=${S.set.lang === 'en' ? 'EN' : 'TC'}`));
 const lrtSta = (m, id) => once(m, 'lrt' + id, () => J(`https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=${parseInt(String(id).slice(2), 10)}`));

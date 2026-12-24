@@ -1,7 +1,7 @@
 // 港住走 service worker：快取 app 外殼（網絡優先），實時到站一律唔快取
-const SHELL = 'hkgo-shell-v48';   // 同 js/core.js 嘅 APP_VER 一齊改
+const SHELL = 'hkgo-shell-v49';   // 同 js/core.js 嘅 APP_VER 一齊改
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/ui.js', './js/map.js',
-  './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/account.js', './js/account-config.js', './share.html',
+  './js/home.js', './js/rain.js', './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/report.js', './js/meet.js', './js/push.js', './js/push-config.js', './js/account.js', './js/account-config.js', './share.html',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -26,6 +26,11 @@ self.addEventListener('fetch', e => {
     if (r.ok) { const copy = r.clone(); caches.open(SHELL).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error()))));
+});
+// 背景通知：app 開住嗰陣本身已經會提，就唔好響兩次（iPhone 規定每次都要出通知，所以淨係轉做靜音）
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch {}
+  e.waitUntil(self.clients.matchAll({type: 'window'}).then(cs => self.registration.showNotification(d.title || '港住走', {body: d.body || '', tag: d.tag || 'hkgo', icon: './icon-192.png', badge: './icon-192.png', silent: cs.some(c => c.visibilityState === 'visible')})));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

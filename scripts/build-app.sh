@@ -17,7 +17,7 @@ for f in layers.png layers-2x.png marker-icon.png marker-icon-2x.png marker-shad
 done
 
 echo "· 下載字體（woff2）"
-FONT_CSS_URL='https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700;900&display=swap'
+FONT_CSS_URL='https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap'
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 13_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15'
 curl -fsSL -A "$UA" "$FONT_CSS_URL" -o "$OUT/vendor/fonts/fonts.css"
 # 招牌字（港住走 Rushing HK）：只係幾個字嘅子集，加埋喺同一個 CSS

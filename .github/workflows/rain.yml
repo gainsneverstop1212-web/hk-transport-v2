@@ -1,0 +1,30 @@
+# 港住走 · 落雨預報：每 15 分鐘將天文台格網降雨預報剪細，放喺 rain-data 分支（js/rain.js 會讀）
+# 分支永遠得一個 commit，唔會越儲越大。公開 repo 嘅 GitHub Actions 免費。
+name: rain
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rain
+  cancel-in-progress: true
+jobs:
+  trim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 剪細
+        run: mkdir -p /tmp/rain && node tools/rain/trim.mjs /tmp/rain/rain.json
+      - name: 儲存
+        run: |
+          git config --global user.name "hkgo-bot"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan rain-data && git rm -rfq --cached .
+          cp /tmp/rain/rain.json rain.json && git add -f rain.json
+          git commit -qm "落雨預報 $(date -u +%FT%TZ)" && git push -qf origin rain-data

@@ -6,6 +6,18 @@ export const bus = new EventTarget();
 export const emit = (n, d) => bus.dispatchEvent(new CustomEvent(n, {detail: d}));
 export const on = (n, f) => bus.addEventListener(n, e => f(e.detail));
 
+/* ---------- 撳住嗰陣唔好重畫 ---------- */
+// 手指撳落同放手之間，如果自動更新換走咗粒掣，瀏覽器就唔會當係撳中。
+// 自動重畫之前問一問 holding(fn)：撳緊就返 true，放手之後先補畫
+let held = false, holdT = null;
+const waiting = new Set();
+const release = () => { clearTimeout(holdT); held = false; if (waiting.size) setTimeout(() => { if (held) return; const f = [...waiting]; waiting.clear(); f.forEach(x => x()); }, 0); };
+export const holding = fn => { if (held) waiting.add(fn); return held; };
+document.addEventListener('pointerdown', () => { held = true; clearTimeout(holdT); holdT = setTimeout(release, 1500); }, true);
+document.addEventListener('pointerup', () => { clearTimeout(holdT); holdT = setTimeout(release, 80); }, true);
+document.addEventListener('pointercancel', release, true);
+document.addEventListener('click', release, true);
+
 /* ---------- 位置 ---------- */
 let watchId = null, roughT = null, retryT = null, guardT = null, lastFix = 0, gpsWant = false;
 export function setHere(p){
@@ -49,7 +61,7 @@ export function startGps(force = false, auto = false){
       stopGps(true);
       if (!(auto && S.here?.mode === 'manual')) {
         emit('gps', 'outside');
-        toast(L('偵測到你而家唔喺香港，請搜尋或揀一個香港地點', 'Outside Hong Kong — search or pick a HK place'), 4000);
+        toast(L('偵測到你而家唔喺香港，請搜尋或揀一個香港地點', 'Outside Hong Kong. Search or pick a HK place'), 4000);
       }
       return;
     }
@@ -189,8 +201,18 @@ export function openPage(cls = ''){
 export function closeAll(){ if (stack.length) history.go(-stack.length); }
 
 /* ---------- 分頁 ---------- */
+// 底欄嗰粒滑動嘅底
+export function slideThumb(){
+  const nav = $('tabs'), b = nav.querySelector('[aria-current=page]'), th = nav.querySelector('.th');
+  if (!th) return;
+  th.style.opacity = b ? 1 : 0;
+  if (b) { th.style.width = b.offsetWidth + 'px'; th.style.transform = `translateX(${b.offsetLeft}px)`; }
+}
+window.addEventListener('resize', slideThumb);
 const scrollPos = {};
-let curTab = null;
+let curTab = null, prevTab = 'near';
+export const isTab = t => curTab === t;
+export const goBack = () => go(prevTab);          // 交通消息：返去之前嗰頁
 const VALID_TABS = new Set(['near', 'route', 'plan', 'saved', 'news']);
 export function go(tab){
   if (!VALID_TABS.has(tab)) tab = 'near';
@@ -198,6 +220,8 @@ export function go(tab){
   closeAll();
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== 'v-' + tab;
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false');
+  slideThumb();
+  if (curTab && curTab !== tab) prevTab = curTab;
   store.set('tab', tab);
   emit('tab', tab);
   const y = curTab === tab ? 0 : (scrollPos[tab] || 0);
@@ -426,7 +450,7 @@ export function attachPicker(input, box, onPick, opt = {}){
     const statLine = !loading && lastStat && opt.places && (!plc.length || typeof lastStat.als !== 'number' || typeof lastStat.osm !== 'number')
       ? `<div class="stat">${L('地址庫', 'Addresses')}：${esc(String(lastStat.als))} · ${L('地標', 'Landmarks')}：${esc(String(lastStat.osm))}</div>` : '';
     if (!list.length && !loading) {
-      box.innerHTML = q ? `<div class="empty"><b>${L(`搵唔到「${esc(q)}」`, `No results for “${esc(q)}”`)}</b><small>${placesFailed ? L('連唔到地點搜尋，請檢查網絡再試。', 'Place search is unreachable — check your connection.') : L('試下：大廈或屋苑名、街道同門牌（例如「彌敦道 700號」）、商場或者港鐵站名。', 'Try a building or estate name, a street and number, a mall or an MTR station.')}</small></div>${statLine}` : '';
+      box.innerHTML = q ? `<div class="empty"><b>${L(`搵唔到「${esc(q)}」`, `No results for “${esc(q)}”`)}</b><small>${placesFailed ? L('連唔到地點搜尋，請檢查網絡再試。', 'Place search is unreachable. Check your connection.') : L('試下：大廈或屋苑名、街道同門牌（例如「彌敦道 700號」）、商場或者港鐵站名。', 'Try a building or estate name, a street and number, a mall or an MTR station.')}</small></div>${statLine}` : '';
       box.classList.toggle('on', !!q); return;
     }
     box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-i="${i}">

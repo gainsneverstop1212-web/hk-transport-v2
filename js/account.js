@@ -8,8 +8,8 @@ import {emit, on, reloadSyncedUI} from './ui.js';
 import {FIREBASE_CONFIG, PROVIDERS, GOOGLE_CLIENT_ID} from './account-config.js';
 
 // 會同步嘅資料（唔包括你最後所在位置、進行中嘅行程、快取）
-export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir'];
-const ARR_KEYS = new Set(['favs2', 'habitLog', 'recentRoutes', 'planRecent', 'destNo']);
+export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir'];
+const ARR_KEYS = new Set(['favs2', 'habitLog', 'tripLog', 'recentRoutes', 'planRecent', 'destNo']);
 const OBJ_KEYS = new Set(['settings', 'places', 'destCount']);
 const META = 'syncMeta';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
@@ -201,9 +201,9 @@ function watch(b){
 export function signIn(kind){
   if (!be) {
     // 元件未預載完：先背景載入，叫用家再撳一次（唔可以 await 完先開彈窗，手機 Safari 會卡死）
-    toast(L('準備緊登入元件，請稍候再撳一次…', 'Preparing sign-in — tap again in a second…'), 2500);
-    return backend().then(b => { watch(b); toast(L('準備好，請再撳一次登入', 'Ready — tap Sign in again'), 2500); }).catch(() => {
-      toast(L('載入唔到登入服務，請檢查網絡', 'Could not load sign-in — check connection'), 3500);
+    toast(L('準備緊登入元件，請稍候再撳一次…', 'Preparing sign-in. Tap again in a second…'), 2500);
+    return backend().then(b => { watch(b); toast(L('準備好，請再撳一次登入', 'Ready. Tap Sign in again'), 2500); }).catch(() => {
+      toast(L('載入唔到登入服務，請檢查網絡', 'Could not load sign-in. Check connection'), 3500);
     });
   }
   signingIn = true;
@@ -214,14 +214,15 @@ export function signIn(kind){
     if (!u) return;                                   // 跳轉登入中
     user = u; store.set('acctSeen', true, true); emit('account');
     const changed = await pullAndMerge(true);
-    toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
+    toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in. Settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in. Your settings will sync'), 3000);
   }).catch(e => {
     const c = e?.code || '';
     if (/popup-closed|cancelled-popup/.test(c)) return;
-    toast(/popup-blocked/.test(c) ? L('瀏覽器擋咗登入視窗，請容許彈出視窗再試', 'Pop-up blocked — allow pop-ups and try again')
-      : /network/.test(c) ? L('網絡問題，登入唔到', 'Network problem — could not sign in')
+    toast(/popup-blocked/.test(c) ? L('瀏覽器擋咗登入視窗，請容許彈出視窗再試', 'Pop-up blocked. Allow pop-ups and try again')
+      : /network/.test(c) ? L('網絡問題，登入唔到', 'Network problem. Could not sign in')
+      : /unauthorized-domain/.test(c) ? L('呢條試用網址未開通 Google 登入，其他功能照用得', 'Sign-in isn’t enabled on this preview address. Everything else works')
       : /not configured/.test(e?.message || '') ? L('帳戶功能未開通', 'Accounts are not set up yet')
-      : L('登入唔到，請再試', 'Could not sign in — please try again'), 4000);
+      : L('登入唔到，請再試', 'Could not sign in. Please try again'), 4000);
   }).finally(() => {
     signingIn = false;
   });
@@ -235,10 +236,10 @@ export async function signInWithGoogleToken(idToken){
     if (!u) return;
     user = u; store.set('acctSeen', true, true); emit('account');
     const changed = await pullAndMerge(true);
-    toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in — settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in — your settings will sync'), 3000);
+    toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in. Settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in. Your settings will sync'), 3000);
   } catch (e) {
     console.error('GIS signIn', e);
-    toast(L('登入唔到，請再試', 'Could not sign in — please try again'), 4000);
+    toast(L('登入唔到，請再試', 'Could not sign in. Please try again'), 4000);
   } finally {
     signingIn = false;
   }
@@ -278,13 +279,13 @@ export function mountGoogleBtn(){
 export async function signOut(){
   try { await upload(); await be?.signOut(); } catch {}
   user = null; emit('account');
-  toast(L('已登出；資料仍然保留喺呢部機', 'Signed out — data stays on this device'));
+  toast(L('已登出；資料仍然保留喺呢部機', 'Signed out. Data stays on this device'));
 }
 export async function deleteAccount(){
   if (!user || !be) return;
   if (!confirm(L('刪除帳戶會永久刪除雲端上嘅設定、常用地點同通勤紀錄（呢部機嘅資料保留）。確定刪除？', 'Delete your account? Cloud settings, places and history are deleted permanently (this device keeps its copy).'))) return;
   try { await be.remove(user); user = null; store.del('acctSeen', true); emit('account'); toast(L('帳戶已刪除', 'Account deleted')); }
-  catch { toast(L('刪除唔到，請再試', 'Could not delete — please try again')); }
+  catch { toast(L('刪除唔到，請再試', 'Could not delete. Please try again')); }
 }
 
 /* ---------- 設定頁卡片 ---------- */

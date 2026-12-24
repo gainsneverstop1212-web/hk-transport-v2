@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 48;
+export const APP_VER = 49;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -24,27 +24,49 @@ export const store = {
 export const S = {
   DB: null, IDX: new Map(), GRID: new Map(), NUMS: new Map(),
   here: null,
-  set: Object.assign({lang: 'zh', walk: 75, radius: 'auto', data: 'auto', awake: 'auto', text: 'normal', learn: 'on', door: 3, doorMode: 'auto', fareType: 'adult'}, store.get('settings', {})),
+  set: Object.assign({lang: 'zh', walk: 75, radius: 'auto', data: 'auto', awake: 'auto', text: 'normal', learn: 'on', door: 3, doorMode: 'auto', fareType: 'adult', theme: 'auto'}, store.get('settings', {})),
   online: true, lastOk: 0, skew: store.get('skew', 0), wx: null
 };
 // 用伺服器時間校正手機時鐘（手機時間唔準都唔會倒數錯）；上次校正值會記低，開 app 第一秒已經準
 export const now = () => Date.now() + S.skew;
-export function syncClock(iso, rtt = 0){
+// own：本站伺服器嘅時間，可靠。到站資料嘅時間可能係幾分鐘前嘅快取（試過慢咗 7 分鐘），
+// 舊快取只會令時間「慢咗」，所以只取十分鐘內最快嗰個；攞到本站時間之後就唔再用到站資料校鐘
+let clkOwn = false, clkBest = -Infinity, clkAt = 0;
+export function syncClock(iso, rtt = 0, own = false){
   const t = typeof iso === 'number' ? iso : Date.parse(iso); if (isNaN(t)) return;
-  const sk = t + rtt / 2 - Date.now(), v = Math.abs(sk) > 30000 ? Math.round(sk) : 0;
+  const sk = t + rtt / 2 - Date.now();
+  if (own) clkOwn = true;
+  else {
+    if (clkOwn) return;
+    if (Math.abs(Date.now() - clkAt) > 600000) clkBest = -Infinity;
+    if (sk <= clkBest) return;
+    clkBest = sk; clkAt = Date.now();
+  }
+  const v = Math.abs(sk) > 30000 ? Math.round(sk) : 0;
   if (v !== S.skew) { S.skew = v; store.set('skew', v); }
 }
 // 開機即刻用本站伺服器嘅 Date 標頭校一次（唔使等第一個到站資料）
 export async function syncClockNow(){
   try {
-    const t0 = Date.now(), r = await fetch('./manifest.json?c=' + t0, {method: 'HEAD', cache: 'no-store'}), d = r.headers.get('date');
-    if (d) syncClock(Date.parse(d) + 500, Date.now() - t0);
+    const t0 = Date.now(), r = await fetch('./manifest.json?c=' + t0, {method: 'HEAD', cache: 'no-store'}), d = r.headers.get('date'), age = +r.headers.get('age') || 0;
+    if (r.ok && d) syncClock(Date.parse(d) + age * 1000 + 500, Date.now() - t0, true);
   } catch {}
 }
 export const saveSettings = () => store.set('settings', S.set);
 // 大字模式：成個介面按比例放大（長者、視力弱嘅用家）
 export const TEXT_ZOOM = {normal: 1, large: 1.12, xl: 1.25};
 export const applyTextSize = () => { document.documentElement.style.setProperty('--zoom', TEXT_ZOOM[S.set.text] || 1); document.body.classList.toggle('bigtext', S.set.text !== 'normal'); };
+
+/* ---------- 深色／淺色 ---------- */
+// auto = 跟手機設定；index.html 頂部有一段一樣嘅判斷，畫面未畫之前已經定好
+const darkMq = matchMedia('(prefers-color-scheme:dark)');
+export const isDark = () => S.set.theme === 'dark' || (S.set.theme !== 'light' && darkMq.matches);
+export function applyTheme(){
+  const d = isDark();
+  document.documentElement.dataset.theme = d ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', d ? '#0a0a0b' : '#f4f4f2');
+}
+darkMq.addEventListener?.('change', applyTheme);
 
 /* ---------- 語言 ---------- */
 export const L = (zh, en) => S.set.lang === 'en' ? en : zh;
@@ -93,6 +115,26 @@ export function flaps(text, key, cls = ''){
   const changed = key && prevFlap.has(key) && prevFlap.get(key) !== s;
   if (key) prevFlap.set(key, s);
   return [...s].map(c => c === ':' ? '<span class="sep">:</span>' : `<span class="f${cls ? ' ' + cls : ''}${changed ? ' flip' : ''}">${esc(c)}</span>`).join('');
+}
+// 真．翻牌鐘：上下兩半分開郁，只用喺最重要嘅時間（首頁同出門倒數）
+// 直接改現有嘅牌，淨係變咗嗰個位先會翻
+const flHalf = (c, cls) => `<b class="${cls}"><i>${esc(c)}</i></b>`;
+const flStill = c => flHalf(c, 't') + flHalf(c, 'b');
+export function setFlaps(el, text){
+  if (!el || el.dataset.t === String(text)) return;
+  const s = [...String(text)], old = [...(el.dataset.t || '')], still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  el.dataset.t = text; el.classList.toggle('long', s.length > 5);
+  if (old.length !== s.length || s.some((c, i) => (c === ':') !== (old[i] === ':'))) {
+    el.innerHTML = s.map(c => c === ':' ? '<span class="colon"></span>' : `<span class="fl">${flStill(c)}</span>`).join('');
+    return;
+  }
+  s.forEach((c, i) => {
+    if (c === old[i]) return;
+    const f = el.children[i];
+    if (still || document.hidden) { f.innerHTML = flStill(c); return; }
+    f.innerHTML = flHalf(c, 't') + flHalf(old[i], 'b') + flHalf(old[i], 't mt') + flHalf(c, 'b mb');
+    f.lastChild.addEventListener('animationend', () => { if (f.isConnected && el.dataset.t[i] === c) f.innerHTML = flStill(c); }, {once: true});
+  });
 }
 // 字粒逐個字分開顯示，讀屏要當一個整體讀（「102」而唔係「一、零、二」）
 export const routeTiles = (route, key) => { const n = [...String(route)].length; return `<div class="rt${n >= 5 ? ' s5' : n === 4 ? ' s4' : ''}" role="img" aria-label="${esc(route)}">${flaps(route, key)}</div>`; };
@@ -223,7 +265,7 @@ export const MTR_TIPS = {
   TST: () => L('經長地下行人隧道往返尖沙咀／尖東站（有自動行人道，預 6 分鐘）', 'TST ↔ East TST via long moving-walkway subway (allow 6 min)'),
   ETS: () => L('經長地下行人隧道往返尖東／尖沙咀站（有自動行人道，預 6 分鐘）', 'East TST ↔ TST via long moving-walkway subway (allow 6 min)'),
   MEF: () => L('荃灣綫 ↔ 屯馬綫需經長轉乘通道及電梯（預 5 分鐘）', 'Tsuen Wan ↔ Tuen Ma uses a long connecting passage (allow 5 min)'),
-  HUH: () => L('東鐵綫 ↔ 屯馬綫屬上下層轉乘，跟「轉綫」指示搭扶手電梯（預 3–4 分鐘）', 'East Rail ↔ Tuen Ma multi-level transfer — follow escalator signs (allow 3–4 min)'),
+  HUH: () => L('東鐵綫 ↔ 屯馬綫屬上下層轉乘，跟「轉綫」指示搭扶手電梯（預 3–4 分鐘）', 'East Rail ↔ Tuen Ma multi-level transfer. Follow escalator signs (allow 3–4 min)'),
   HOM: () => L('觀塘綫 ↔ 屯馬綫相隔多層，須經長扶手電梯或𨋢轉乘（預 4 分鐘）', 'Kwun Tong ↔ Tuen Ma spans deep levels via long escalators (allow 4 min)'),
   KOT: () => L('東鐵綫 ↔ 觀塘綫經大堂或通道轉乘，繁忙時間建議預 3–4 分鐘', 'East Rail ↔ Kwun Tong via concourse/subway (allow 3–4 min in peak)'),
   DIH: () => L('觀塘綫 ↔ 屯馬綫經大堂扶手電梯轉乘，近中段車卡較快（預 3 分鐘）', 'Kwun Tong ↔ Tuen Ma via concourse escalators (mid-train faster, allow 3 min)'),
@@ -234,7 +276,7 @@ export const MTR_TIPS = {
   TIK: () => L('跨月台轉車：觀塘綫 ↔ 將軍澳綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Kwun Tong ↔ Tseung Kwan O opposite platform (~1 min)'),
   TKO: () => L('往康城／寶琳分岔站：請留意月台目的地顯示屏及廣播（約 1–2 分鐘）', 'LOHAS Park / Po Lam split: check platform destination displays (~1–2 min)'),
   NOP: () => L('跨月台轉車：港島綫 ↔ 將軍澳綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Island ↔ Tseung Kwan O opposite platform (~1 min)'),
-  QUB: () => L('港島綫 ↔ 將軍澳綫屬深層長通道轉乘，比北角站轉慢（預 4–5 分鐘）', 'Island ↔ Tseung Kwan O uses deep passages — slower than North Point (allow 4–5 min)'),
+  QUB: () => L('港島綫 ↔ 將軍澳綫屬深層長通道轉乘，比北角站轉慢（預 4–5 分鐘）', 'Island ↔ Tseung Kwan O uses deep passages. Slower than North Point (allow 4–5 min)'),
   SUN: () => L('跨月台轉車：東涌綫 ↔ 迪士尼綫對面月台即達（約 1 分鐘）', 'Cross-platform transfer: Tung Chung ↔ Disneyland Resort (~1 min)'),
   TSY: () => L('東涌綫 ↔ 機場快綫上下層轉乘，留意機場快綫須另付車費（約 2–3 分鐘）', 'Tung Chung ↔ Airport Express across levels (separate AEL fare, ~2–3 min)')
 };
@@ -358,6 +400,14 @@ export function stopServiceInfo(r, co, seq = 0){
   const nearLast = lm - adjN >= -5 && lm - adjN <= 20;
   return {first: fmtM(fm), last: fmtM(lm), overnight: lm >= 1440, approx: si.approx || off > 0, nearLast};
 }
+// 今晚呢條線喺第 seq 個站嘅尾班時間（時間戳）；過咗零時但係琴日嘅尾班車未走，就用琴日嗰班
+export function lastDepAt(r, co, seq = 0){
+  const si = serviceInfo(r); if (!si || si.lastM == null) return null;
+  // 鐵路得總站參考時間：唔加行車時間，寧願早報都唔好報遲
+  const lm = si.lastM + (co === 'mtr' || co === 'lightRail' || !seq ? 0 : Math.round(rideMin(r, co, 0, seq))), mid = hkMidnight();
+  const y = mid + (lm - 1440) * 60000;
+  return {t: lm >= 1440 && y > now() ? y : mid + lm * 60000, approx: !!si.approx};
+}
 // 港鐵、輕鐵冇時間表資料：按一般服務時間估算（大約 01:15–05:45 冇車；機場快綫、各綫首尾班車略有不同）
 const RAIL_CLOSE = 75, RAIL_OPEN = 345;
 const minOfDay = t => { const d = new Date(t + 288e5); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
@@ -397,6 +447,14 @@ export function rideMin(r, co, i, j){
   if (j == null || j <= i) return 0;
   const c = cumTimes(r, co);
   return (c[j] ?? c[c.length - 1]) - (c[i] ?? 0);
+}
+// 港鐵、輕鐵實時資料只得頭幾班：之後嘅按最近嘅班距一班班推算，唔好求其加個平均等候時間，
+// 否則首頁話「2 分鐘後出門」，一撳倒數真實班次出咗，就變「夠鐘出門」
+export function railNext(list, t){
+  const a = (list || []).map(e => e.t).sort((x, y) => x - y), n = a.length;
+  if (n < 2 || t - a[n - 1] > 20 * 60000) return null;
+  const gap = Math.min(15 * 60000, Math.max(2 * 60000, (a[n - 1] - a[0]) / (n - 1)));
+  return a[n - 1] + gap * Math.max(1, Math.ceil((t - 30000 - a[n - 1]) / gap));
 }
 export function avgWait(r, co){
   if (co === 'mtr') return 2.5;
@@ -580,13 +638,16 @@ export const icon = {
   walk: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2" fill="currentColor"/><path d="M10 22l2-7 3 3v6M8 12l2-4 4 1 2 4 3 1M10 8l-2 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   star: on => `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 6 6.5.7-4.9 4.4 1.4 6.4L12 17l-5.8 3.3 1.4-6.4-4.9-4.4 6.5-.7z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
   arrow: deg => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(deg)}deg)"><path d="M12 3l6 9h-4v9h-4v-9H6z" fill="currentColor"/></svg>`,
+  down: '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>',
+  people: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500" stroke="currentColor" stroke-width="2" fill="none"/><path d="M3 20c.6-3.600 2.800-5.500 6-5.500s5.400 1.900 6 5.500M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.900c2 .7 3.200 2.400 3.500 5.100" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
+  chart: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" stroke="currentColor" stroke-width="2.400" fill="none"/></svg>',
   back: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="2.6" fill="none"/></svg>',
   door: '<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3h9v18M14 12h7m-3-3 3 3-3 3" stroke="currentColor" stroke-width="2.2" fill="none"/><circle cx="11" cy="12" r="1.3" fill="currentColor"/></svg>',
   list: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13" stroke="currentColor" stroke-width="2.2"/><circle cx="4" cy="6" r="1.6" fill="currentColor"/><circle cx="4" cy="12" r="1.6" fill="currentColor"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/></svg>',
   x: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.4"/></svg>',
   speak: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8a5 5 0 0 1 0 8M18.5 5.5a8.5 8.5 0 0 1 0 13" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
   bus: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="15" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4 11h16M7 21v-3M17 21v-3" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="14.5" r="1.2" fill="currentColor"/><circle cx="16" cy="14.5" r="1.2" fill="currentColor"/></svg>',
-  pin: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#111"/></svg>',
+  pin: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="var(--sf)"/></svg>',
   gps: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2.4"/></svg>',
   swap: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16m0 0-4-4m4 4 4-4M17 20V4m0 0-4 4m4-4 4 4" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="currentColor" stroke-width="2"/></svg>',
@@ -597,5 +658,9 @@ export const icon = {
   rail: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 11h14M8 21l2-4M16 21l-2-4" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>',
   clock: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   share: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="19" r="2.6" fill="currentColor"/><path d="M8.3 10.8l7.4-4.2M8.3 13.2l7.4 4.2" stroke="currentColor" stroke-width="2"/></svg>',
+  home: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>',
+  work: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>',
+  place: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.500-6.300 6.500-11.300a6.500 6.500 0 0 0-13 0C5.500 14.700 12 21 12 21z" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="9.700" r="2.200" fill="currentColor"/></svg>',
+  chev: '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="m15 15 6 6" stroke="currentColor" stroke-width="2.4"/></svg>'
 };

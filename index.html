@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#ffc917">
+<meta name="theme-color" content="#0a0a0b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="港住走">
 <meta name="description" content="香港巴士、小巴、港鐵、輕鐵實時到站、路線搜尋、轉車規劃同出門倒數">
 <link rel="manifest" href="manifest.json">
@@ -15,9 +15,10 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=Noto+Sans+HK:wght@400;500;700;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <!-- 招牌字：只下載「港住走 RushingHK」呢幾個字（幾 KB） -->
 <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Kaushan+Script&amp;text=%E6%B8%AF%E4%BD%8F%E8%B5%B0RushingHK&amp;display=swap" rel="stylesheet">
+<script>/* 畫面未畫之前定好深淺色，唔會閃一下 */(function(){var t='auto';try{t=(JSON.parse(localStorage.getItem('hkgo:settings'))||{}).theme||'auto'}catch(e){}var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0a0a0b':'#f4f4f2'})()</script>
 <link rel="stylesheet" href="css/app.css">
 <title>港住走 · 香港巴士港鐵出門倒數</title>
 </head>
@@ -31,17 +32,18 @@
         <span class="logo-en">Rushing <i>HK</i></span>
       </span>
     </p>
-    <button class="lang" id="langBtn" type="button">EN</button>
     <div class="clock" id="clock" role="img" aria-label="現在時間"></div>
+    <button class="round lang" id="langBtn" type="button">EN</button>
+    <button class="round" id="newsBtn" type="button" aria-label="交通消息"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h12v14H6a2 2 0 0 1-2-2zM16 9h4v8a2 2 0 0 1-4 0M7 9h6M7 13h6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
   </div>
 </header>
 
 <main>
   <div class="wrap alert-bar" id="alertBar" hidden role="region" aria-live="polite"></div>
   <div id="boot" class="wrap"><div class="hero">
-    <div class="bigflap" aria-hidden="true"><span class="f">載</span><span class="f">入</span><span class="f">中</span></div>
+    <div class="bootbar" aria-hidden="true"><i id="bootBar"></i></div>
     <h1 id="bootH">正在準備全港路線資料</h1>
-    <p id="loadTxt">第一次開要下載約 8 MB；之後即開，路線資料會喺背景每日更新。</p>
+    <p id="loadTxt">第一次開要下載約 2 MB；之後即開，路線資料會喺背景每日更新。</p>
   </div></div>
   <section class="view" id="v-near" hidden></section>
   <section class="view" id="v-route" hidden></section>
@@ -51,7 +53,7 @@
   <footer class="wrap foot" id="foot">到站時間來自運輸署 DATA.GOV.HK 及各營辦商開放數據，只供參考。路線整合：<a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">hkbus/hk-bus-crawling</a>；地圖及地址：地政總署、政府地址查詢服務。電車同紅色小巴暫時冇開放實時數據。</footer>
 </main>
 
-<nav class="tabs" id="tabs" aria-label="主選單"></nav>
+<nav class="tabs seg" id="tabs" aria-label="主選單"></nav>
 <button class="trip-pill" id="tripPill" type="button" hidden></button>
 <div class="trip" id="trip" hidden role="dialog" aria-modal="true" aria-label="出門倒數"></div>
 <div class="sheet" id="sheet" hidden></div>

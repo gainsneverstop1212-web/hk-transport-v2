@@ -28,6 +28,8 @@ export const badLines = () => new Set(active.flatMap(a => a.lines));
 
 const firstMtrStop = line => { for (const r of Object.values(S.DB.routeList)) if (r.co[0] === 'mtr' && r.route === line && r.stops.mtr?.length) return r.stops.mtr[Math.floor(r.stops.mtr.length / 2)]; return null; };
 
+// 背景通知伺服器要用：路線代號、名同埋問邊個站
+export const pushLines = () => mine().map(k => k.startsWith('mtr:') ? {k, n: lineName(k.slice(4)), s: firstMtrStop(k.slice(4))} : {k, n: k});
 export async function checkAlerts(force){
   if (busy || (!force && Date.now() - at < 300000)) return;
   busy = true; at = Date.now();
@@ -72,6 +74,8 @@ function draw(){
   const el = $('alertBar'); if (!el) return;
   const list = active.filter(a => !hidden.has(a.id));
   el.hidden = !list.length;
+  // 頂欄嘅交通消息掣：有事就出紅點
+  const nb = $('newsBtn'); nb?.classList.toggle('dot', !!active.length); nb?.setAttribute('aria-label', active.length ? L('交通消息，你常用嘅路線受影響', 'Traffic news, your routes are affected') : L('交通消息', 'Traffic news'));
   el.innerHTML = list.slice(0, 2).map(a => `<div class="alert-row" data-id="${esc(a.id)}">
     <span class="al-i" aria-hidden="true">!</span>
     <div class="al-t"><b>${esc(L(`你常用嘅 ${a.lines.map(lineText).join('、')} 受影響`, `${a.lines.map(lineText).join(', ')} affected`))}</b><small>${esc(a.text)}</small></div>
@@ -86,7 +90,7 @@ export function initAlerts(){
     const id = b.closest('[data-id]')?.dataset.id;
     if (b.dataset.al === 'x') { hidden.add(id); draw(); }
     else if (b.dataset.al === 'news') go('news');
-    else if (b.dataset.al === 'alt') go('saved');      // 常用頁會避開受影響路線重新計
+    else if (b.dataset.al === 'alt') emit('alt');      // 首頁會避開受影響路線重新計
   });
   setTimeout(() => checkAlerts(true), 4000);
   setInterval(() => { if (!document.hidden) checkAlerts(); }, 60000);
