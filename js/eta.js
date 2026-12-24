@@ -113,9 +113,9 @@ export async function etaFor(memo, co, r, stopId, seq, aseq){
         const te = String(e.time_en || ''), m = /arriv|depart|^-$/i.test(te) ? 0 : parseInt(te, 10);
         if (isFinite(m)) add(now() + m * 60000, '', {plat: p.platform_id, sched: false});
       }
-    } else if (FERRY.has(co)) {
+    } else if (FERRY.has(co) || co === 'tram') {
       for (const t of nextDepartures(r, co, seq)) add(t, L('時間表', 'Timetable'), {sched: true});
-      if (!out.list.length) out.note = L('今日冇班次', 'No more sailings today');
+      if (!out.list.length) out.note = co === 'tram' ? L('今日冇班次', 'No more trams today') : L('今日冇班次', 'No more sailings today');
     }
   } catch (e) { out.err = true; }
   out.list.sort((a, b) => a.t - b.t);

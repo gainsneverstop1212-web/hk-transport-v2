@@ -292,7 +292,7 @@ export function searchStops(q, limit = 8){
     if (!seen.has(key)) seen.set(key, {kind: 'stop', name: s.name, lat: s.location.lat, lng: s.location.lng, cos: new Set(), routes: new Set(), rail: false,
       score: zh === q || zh === q + '站' || zh + '站' === q || en === q || en + ' station' === q || enC === qC || enC + 'station' === qC ? 0 : zh.startsWith(q) || en.startsWith(q) || enC.startsWith(qC) ? 1 : 2});
     const x = seen.get(key);
-    for (const e of S.IDX.get(id)) { x.cos.add(e.co); if (e.co === 'mtr' || e.co === 'lightRail') x.rail = true; if (x.routes.size < 4 && e.co !== 'mtr') x.routes.add(S.DB.routeList[e.key].route.replace('*', '')); }
+    for (const e of S.IDX.get(id)) { x.cos.add(e.co); if (e.co === 'mtr' || e.co === 'lightRail') x.rail = true; if (x.routes.size < 4 && e.co !== 'mtr') x.routes.add(e.co === 'tram' ? L('電車', 'Tram') : S.DB.routeList[e.key].route.replace('*', '')); }
     if (seen.size > 300) break;
   }
   const vals = [...seen.values()], cnt = new Map();

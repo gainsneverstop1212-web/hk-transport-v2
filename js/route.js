@@ -1,16 +1,17 @@
 // 港住走 · 路線搜尋 + 路線詳情
 import {S, $, esc, store, L, nm, now, doorMin, reachMin, goText, mins, hhmm, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
-  dist, walkMin, serviceInfo, stopServiceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin,
+  coColor, routeLabel, dist, walkMin, serviceInfo, stopServiceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin,
   isSpecialSvc, variantNote, routeVariants, gmbDesc} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {holding, openPage, starBtn, toggleFav, isFav, on, openSheet, closeSheet, addLayer, back} from './ui.js';
 import {makeMap, pin, youIcon, roadPath} from './map.js';
+import {isRoad, jamMin, loadTraffic} from './traffic.js';
 import {startTrip, rideSheet} from './trip.js';
 
 const FILTERS = [['all', '全部', 'All', null], ['bus', '巴士', 'Bus', ['kmb', 'ctb', 'nlb', 'lrtfeeder']], ['gmb', '小巴', 'Minibus', ['gmb']],
-  ['mtr', '港鐵', 'MTR', ['mtr']], ['lrt', '輕鐵', 'Light Rail', ['lightRail']], ['ferry', '渡輪', 'Ferry', [...FERRY]]];
-const PICK = new Set(['mtr', 'lrt', 'ferry']);              // 呢幾類直接揀路線，唔使打字
-const TYPED = co => co !== 'mtr' && !FERRY.has(co);          // 鍵盤只搜尋巴士、小巴、輕鐵號碼
+  ['mtr', '港鐵', 'MTR', ['mtr']], ['lrt', '輕鐵', 'Light Rail', ['lightRail']], ['tram', '電車', 'Tram', ['tram']], ['ferry', '渡輪', 'Ferry', [...FERRY]]];
+const PICK = new Set(['mtr', 'lrt', 'tram', 'ferry']);              // 呢幾類直接揀路線，唔使打字
+const TYPED = co => co !== 'mtr' && co !== 'tram' && !FERRY.has(co);          // 鍵盤只搜尋巴士、小巴、輕鐵號碼
 let q = '', filt = 'all';
 const natural = (a, b) => a.localeCompare(b, 'en', {numeric: true});
 const saveRouteState = () => { try { sessionStorage.setItem('hkgo:routeState', JSON.stringify({q, filt})); } catch {} };
@@ -162,6 +163,11 @@ function ferryPicker(){
   for (const e of entriesOf(r => FERRY.has(r.co[0]))) { const co = e[1].co[0]; if (!by.has(co)) by.set(co, []); by.get(co).push(e); }
   return [...by].map(([co, list]) => `<section class="linecard ferry"><header><span class="lc-bar" style="--c:${'#4aa3df'}"></span><h3>${esc(coName(co))}</h3></header><div class="dirs">${directions(list).map(dirBtn).join('')}</div></section>`).join('');
 }
+function tramPicker(){
+  const by = new Map();
+  for (const e of entriesOf(r => r.co[0] === 'tram')) { if (!by.has(e[1].route)) by.set(e[1].route, []); by.get(e[1].route).push(e); }
+  return `<p class="hint">${L('全程一個價錢，落車先俾錢。時間按時間表估。', 'Flat fare, pay when you get off. Times are timetable estimates.')}</p>` + [...by.values()].map(list => { const a = list[0][1]; return `<section class="linecard ferry"><header><span class="lc-bar" style="--c:${coColor('tram')}"></span><h3>${esc(nm(a.orig))} ⇄ ${esc(nm(a.dest))}</h3></header><div class="dirs">${list.map(dirBtn).join('')}</div></section>`; }).join('');
+}
 function railShortcuts(){
   const lrtN = [...new Set(entriesOf(r => r.co[0] === 'lightRail').map(([, r]) => r.route.replace('*', '')))].sort(natural);
   return `<p class="lbl pad">${L('港鐵', 'MTR')}</p><div class="linegrid">${Object.keys(LINES).filter(c => S.NUMS.has(c)).map(c => `<button type="button" class="lineb" data-jump="mtr" data-line="${c}" style="--c:${lineColor(c)}"><b>${esc(lineName(c))}</b></button>`).join('')}</div>
@@ -182,7 +188,7 @@ function draw(){
   $('v-route').classList.toggle('picking', picking);
   const list = $('rList');
   if (picking) {
-    list.innerHTML = filt === 'mtr' ? mtrPicker() : filt === 'lrt' ? lrtPicker() : ferryPicker();
+    list.innerHTML = filt === 'mtr' ? mtrPicker() : filt === 'lrt' ? lrtPicker() : filt === 'tram' ? tramPicker() : ferryPicker();
     return;
   }
   $('rqDisp').classList.toggle('s5', q.length >= 5);
@@ -332,7 +338,7 @@ export function openRoute(key, focusStop, extraKeys){
   if (col) pg.style.setProperty('--c', col);
   const title = rail ? (mtr ? lineName(r.route) : L(`輕鐵 ${r.route.replace('*', '')} 綫`, `Light Rail ${r.route.replace('*', '')}`)) : '';
   const apx = si?.approx ? '≈' : '';
-  pg.innerHTML = `<header class="pg-h"><button class="round" data-back type="button" aria-label="${L('返回', 'Back')}">${icon.back}</button><b>${rail ? esc(title) : esc(r.route)} ${L('往', 'to')} ${esc(nm(r.dest))}</b></header>
+  pg.innerHTML = `<header class="pg-h"><button class="round" data-back type="button" aria-label="${L('返回', 'Back')}">${icon.back}</button><b>${rail ? esc(title) : esc(routeLabel(r))} ${L('往', 'to')} ${esc(nm(r.dest))}</b></header>
     <div class="wrap route-grid"><div class="route-info">
       <div class="rh">${tilesFor(r)}<div><h1>${rail ? esc(title) : esc(nm(r.dest))}</h1><p>${rail ? `${L('往', 'To')} ${esc(nm(r.dest))}` : `${L('由 ', 'From ')}${esc(nm(r.orig))}`} · ${allCos.map(coName).join(' + ')}</p></div></div>
       ${sibs.length > 1 ? `<div class="rb-dirs seg" role="group" aria-label="${L('方向', 'Direction')}">${(() => { const dup = dupDest(sibs); return sibs.map(([k, x]) => `<button type="button" data-dir="${esc(k)}" aria-pressed="${k === key}">${dup(x) ? `<small>${L(`由${esc(nm(x.orig))}`, `From ${esc(nm(x.orig))}`)}</small>` : ''}${L('往', 'To ')}${esc(nm(x.dest))}</button>`).join(''); })()}</div>` : ''}
@@ -429,15 +435,16 @@ export function openRoute(key, focusStop, extraKeys){
     const tb = pg.querySelector('#tripbar');
     if (board != null) {
       const walk = S.here ? walkMin(dist(S.here, stopLoc(stops[board]))) : 0, door = S.here ? doorMin(S.here) : 0;   // 落樓＋等𨋢，同附近頁、規劃頁一致
-      const ride = alight != null ? Math.round(rideMin(r, co, board, alight)) : null, fare = legFare(r, co, board, alight);
+      const jam = alight != null && isRoad(co) ? jamMin(r, co, board, alight) : 0, ride = alight != null ? Math.round(rideMin(r, co, board, alight)) + jam : null, fare = legFare(r, co, board, alight);
       tb.hidden = false;
-      tb.innerHTML = `<div class="tb-t"><b>${esc(stopName(stops[board]))}${alight != null ? ' → ' + esc(stopName(stops[alight])) : ''}</b><small>${[S.here ? (door ? L(`落樓 ${door} + 行 ${walk} 分鐘`, `${door} min lift + ${walk} min walk`) : L(`步行 ${walk} 分鐘`, `${walk} min walk`)) : '', ride != null ? L(`坐約 ${ride} 分鐘`, `~${ride} min ride`) : L('未揀落車站', 'No alight stop yet'), fare != null ? money(fare) : ''].filter(Boolean).join(' · ')}</small></div>
+      tb.innerHTML = `<div class="tb-t"><b>${esc(stopName(stops[board]))}${alight != null ? ' → ' + esc(stopName(stops[alight])) : ''}</b><small>${[S.here ? (door ? L(`落樓 ${door} + 行 ${walk} 分鐘`, `${door} min lift + ${walk} min walk`) : L(`步行 ${walk} 分鐘`, `${walk} min walk`)) : '', ride != null ? L(`坐約 ${ride} 分鐘${jam ? `（塞車多 ${jam}）` : ''}`, `~${ride} min ride${jam ? ` (+${jam} traffic)` : ''}`) : L('未揀落車站', 'No alight stop yet'), fare != null ? money(fare) : ''].filter(Boolean).join(' · ')}</small></div>
         <button class="btn-y" id="tbGo" type="button"><span>${L('出門倒數', 'Countdown')}</span></button>`;
       tb.querySelector('#tbGo').onclick = () => begin(board, alight);
     } else tb.hidden = true;
     if (map && line) { drawMarks(); drawBuses(); }
   }
   async function loadEta(){
+    if (isRoad(co)) loadTraffic();
     if (sel < 0) return;
     const memo = cycle(), at = sel;
     const jobs = r.co.filter(c => r.stops[c]?.[sel]).map(c => etaFor(memo, c, r, r.stops[c][sel], sel));
@@ -496,7 +503,7 @@ export function openRoute(key, focusStop, extraKeys){
       const f = Math.min(1, Math.max(0, (want - c[k]) / (c[k + 1] - c[k] || 1)));
       const a = stopLoc(stops[k]), b = stopLoc(stops[k + 1]); if (!a || !b) continue;
       const p = path ? path[Math.round(stopAt[k] + (stopAt[k + 1] - stopAt[k]) * f)] : {lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f};
-      buses.push(window.L.marker([p.lat, p.lng], {icon: window.L.divIcon({className: 'pin bus', html: esc(r.route), iconSize: [16 + String(r.route).length * 9, 26]}), interactive: false, zIndexOffset: 900}).addTo(map));
+      buses.push(window.L.marker([p.lat, p.lng], {icon: window.L.divIcon({className: 'pin bus', html: esc(routeLabel(r)), iconSize: [16 + String(r.route).length * 9, 26]}), interactive: false, zIndexOffset: 900}).addTo(map));
     }
     note.hidden = !buses.length;
   }

@@ -15,7 +15,7 @@ const FEW = 3, FEW_ROWS = 3;
 const ASK = () => L('撳「定位」，就見到附近幾時有車到', 'Tap Locate to see what’s coming near you');
 const MAP_IC = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.500 6 2.500 6-2.500V18l-6 2.500L9 18l-6 2.500zM9 3.500V18M15 6v14.500" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>', LIST_IC = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 const PRESETS = [['HUH', '紅磡', 'Hung Hom'], ['MOK', '旺角', 'Mong Kok'], ['CEN', '中環', 'Central'], ['CAB', '銅鑼灣', 'Causeway Bay'], ['SHT', '沙田', 'Sha Tin'], ['TUM', '屯門', 'Tuen Mun'], ['TUC', '東涌', 'Tung Chung']];
-const NEAR_MODES = [['all', '全部', 'All'], ['mtr', '港鐵', 'MTR'], ['bus', '巴士', 'Bus'], ['gmb', '小巴', 'Minibus'], ['lrt', '輕鐵', 'Light Rail'], ['ferry', '渡輪', 'Ferry']];
+const NEAR_MODES = [['all', '全部', 'All'], ['mtr', '港鐵', 'MTR'], ['bus', '巴士', 'Bus'], ['gmb', '小巴', 'Minibus'], ['lrt', '輕鐵', 'Light Rail'], ['tram', '電車', 'Tram'], ['ferry', '渡輪', 'Ferry']];
 let hiddenN = 0, lastView = '', groups = [], effR = 30, note = '', lastFetch = 0, cyc = 0, mode = store.get('nearMode', 'list'), map = null, rowsById = new Map(), panned = false, viewAt = null, viewR = null, filtMode = 'all', filtQ = '';
 
 export function initNearby(){
@@ -157,7 +157,7 @@ function makeGroups(){
       if (e.seq === st.length - 1) continue;
       // 同一條路線、同一個目的地合併成一行：資料入面城巴每個班次變化（+1、+2…）同大細楷唔同都係獨立 key，
       // 但到站時間一樣，唔合併就會見到兩行一模一樣；特別班嘅班次會一齊顯示
-      const rk = r.route + '|' + (r.dest?.zh || '').replace(/\s+/g, '');
+      const rk = (e.co === 'tram' ? 'tram' : r.route) + '|' + (r.dest?.zh || '').replace(/\s+/g, '');
       let row = g.rows.get(rk);
       if (!row) { row = {kind: 'bus', key: e.key, co: e.co, cos: new Set(), route: r.route, dest: r.dest, etas: [], note: '', srcs: []}; g.rows.set(rk, row); }
       row.cos.add(e.co);
@@ -273,6 +273,7 @@ function rowMode(r){
   if (r.kind === 'lrt') return 'lrt';
   if (r.cos?.has('gmb') || r.co === 'gmb') return 'gmb';
   if (FERRY.has(r.co)) return 'ferry';
+  if (r.co === 'tram') return 'tram';
   return 'bus';
 }
 function matchNear(r){
@@ -294,6 +295,7 @@ function paintNearFilter(){
       else if (c === 'lightRail') avail.add('lrt');
       else if (c === 'gmb') avail.add('gmb');
       else if (FERRY.has(c)) avail.add('ferry');
+      else if (c === 'tram') avail.add('tram');
       else avail.add('bus');
     }
   }
@@ -308,7 +310,7 @@ function groupHtml(g, i){
   const all = filt ? rawAll.filter(matchNear) : rawAll;
   if (filt && g.loaded && !all.length) return '';
   if (filt && !g.loaded && filtMode !== 'all') {
-    const hasMode = [...g.cos].some(c => (filtMode === 'mtr' && c === 'mtr') || (filtMode === 'lrt' && c === 'lightRail') || (filtMode === 'gmb' && c === 'gmb') || (filtMode === 'ferry' && FERRY.has(c)) || (filtMode === 'bus' && !['mtr', 'lightRail', 'gmb'].includes(c) && !FERRY.has(c)));
+    const hasMode = [...g.cos].some(c => (filtMode === 'mtr' && c === 'mtr') || (filtMode === 'lrt' && c === 'lightRail') || (filtMode === 'gmb' && c === 'gmb') || (filtMode === 'ferry' && FERRY.has(c)) || (filtMode === 'tram' && c === 'tram') || (filtMode === 'bus' && !['mtr', 'lightRail', 'gmb', 'tram'].includes(c) && !FERRY.has(c)));
     if (!hasMode) return '';
   }
   const has = r => live(r).length > 0;

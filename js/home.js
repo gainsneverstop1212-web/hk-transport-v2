@@ -1,9 +1,9 @@
 // 港住走 · 首頁：最大嗰個數就係「幾時出門」
-import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel, lastDepAt, money, toast, icon} from './core.js';
+import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel, rideName, lastDepAt, money, toast, icon} from './core.js';
 import {openMeet, meetSoon} from './meet.js';
 import {openLast} from './lastcall.js';
 import {on, holding, go, places, placeList, favs} from './ui.js';
-import {planTrip, toTrip, planTo, latestTonight, nightOf} from './plan.js';
+import {planTrip, toTrip, planTo, latestTonight, nightOf, tunTxt} from './plan.js';
 import {pickPlace, setPlace, editPlaces, loadFavEta, favRows, openFav} from './saved.js';
 import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
@@ -165,7 +165,7 @@ function bar(o){
 // 「轉 1 次 · $13.4 · 全程 24 分鐘」
 function facts(o){
   const x = o.legs.length - 1, m = Math.round((o.arriveT - o.leaveT) / 60000);
-  return [x < 0 ? '' : x ? L(`轉 ${x} 次`, `${x} change${x > 1 ? 's' : ''}`) : L('直達', 'Direct'), o.legs.length && !o.fareUnknown && o.fare != null ? money(o.fare) : '', L(`全程 ${m} 分鐘`, `${m} min`)].filter(Boolean).join(' · ');
+  return [x < 0 ? '' : x ? L(`轉 ${x} 次`, `${x} change${x > 1 ? 's' : ''}`) : L('直達', 'Direct'), o.legs.length && !o.fareUnknown && o.fare != null ? money(o.fare) : '', L(`全程 ${m} 分鐘`, `${m} min`), !o.tun && o.jam >= 3 ? L(`塞車多 ${o.jam} 分`, `+${o.jam} traffic`) : ''].filter(Boolean).join(' · ');
 }
 const names = o => o.legs.length ? o.legs.map(l => routeLabel(S.DB.routeList[l.key])).join(L(' 轉 ', ' then ')) : L('行過去', 'Walk');
 function infoCard(t){
@@ -212,7 +212,7 @@ function paint(t, loading){
       big = lv <= 0 ? '' : lv >= 60 ? hhmm(o.leaveT) : String(lv);
       const h1 = lv <= 0 ? `<h1 class="say">${L('而家出門', 'Leave now')}</h1>` : `<h1 class="${lv >= 60 ? 'clk' : ''}"><span class="flaps" id="hFlap" aria-hidden="true"></span><span class="sr" id="hSr"></span><span class="w" aria-hidden="true">${lv >= 60 ? L('出門', 'Leave') : L('分鐘後<br>出門', 'min to<br>leave')}</span></h1>`;
       const tm = o.times[0];
-      h = `<section class="smart">${head}${h1}<p class="lead">${L(`趕 <b>${hhmm(tm.boardT)}</b> 嘅 ${esc(routeLabel(S.DB.routeList[l0.key]))}`, `Catch the <b>${hhmm(tm.boardT)}</b> ${esc(routeLabel(S.DB.routeList[l0.key]))}`)}${tm.live ? '' : L('，時間係估計', ', estimated')}</p><p class="facts1">${facts(o)}</p>${bar(o)}
+      h = `<section class="smart">${head}${h1}<p class="lead">${L(`趕 <b>${hhmm(tm.boardT)}</b> 嘅 ${esc(rideName(S.DB.routeList[l0.key]))}`, `Catch the <b>${hhmm(tm.boardT)}</b> ${esc(rideName(S.DB.routeList[l0.key]))}`)}${tm.live ? '' : L('，時間係估計', ', estimated')}</p><p class="facts1">${facts(o)}</p>${o.tun ? `<p class="facts1 late">${esc(tunTxt(o))}</p>` : ''}${bar(o)}
         <button class="btn-y big" type="button" data-h="go">${L('開始出門倒數', 'Start countdown')}</button>${smart.opts.length > 1 ? '' : `<div class="links">${lk('more', L('其他方案', 'More options'))}</div>`}</section>`;
       // 上面已經係揀咗嗰個，下面淨係列其他
       if (smart.opts.length > 1) m += `<section class="card opts" aria-label="${L('其他方案', 'Other options')}">${smart.opts.map((x, i) => {

@@ -1,7 +1,7 @@
 // 港住走 service worker：app 外殼用部機入面嗰份即刻開（成套一齊換版本），實時到站一律唔快取
-const SHELL = 'hkgo-shell-v60';   // 同 js/core.js 嘅 APP_VER 一齊改
-const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/ui.js', './js/map.js',
-  './js/home.js', './js/rain.js', './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/report.js', './js/meet.js', './js/lastcall.js', './js/exits.js', './js/ics.js', './data/exits.json', './js/push.js', './js/push-config.js', './js/account.js', './js/account-config.js', './share.html',
+const SHELL = 'hkgo-shell-v61';   // 同 js/core.js 嘅 APP_VER 一齊改
+const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/traffic.js', './js/ui.js', './js/map.js',
+  './js/home.js', './js/rain.js', './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/report.js', './js/meet.js', './js/lastcall.js', './js/exits.js', './js/ics.js', './data/exits.json', './data/tram.json', './js/push.js', './js/push-config.js', './js/account.js', './js/account-config.js', './share.html',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];
 const LIB = 'hkgo-lib-v1';        // 字體同地圖程式：檔案唔會變，換版本都唔使再下載
 // cache: 'reload'：一定要攞伺服器最新嗰份，唔可以將瀏覽器快取嘅舊檔案裝入新版本

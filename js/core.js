@@ -1,5 +1,5 @@
 // 港住走 · 共用工具、數據載入、索引
-import {mtrFare, lrtFare} from './fares.js';
+import {mtrFare, lrtFare, joyFare} from './fares.js';
 export const DATA_URL = 'https://data.hkbus.app/routeFareList.min.json';
 export const HK = {s: 22.13, n: 22.58, w: 113.82, e: 114.45};
 export const FERRY = new Set(['sunferry', 'fortuneferry', 'hkkf']);
@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 60;
+export const APP_VER = 61;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -76,7 +76,7 @@ export const nm = o => { if (!o) return ''; if (S.set.lang === 'en') return o.en
 export const CO = {
   kmb: ['九巴', 'KMB', '#e4002b'], ctb: ['城巴', 'Citybus', '#ffd400'], nlb: ['嶼巴', 'NLB', '#38b6c9'],
   gmb: ['專線小巴', 'Minibus', '#00a651'], lrtfeeder: ['港鐵巴士', 'MTR Bus', '#f0812d'], mtr: ['港鐵', 'MTR', '#e2231a'],
-  lightRail: ['輕鐵', 'Light Rail', '#d3a809'], sunferry: ['新渡輪', 'Sun Ferry', '#4aa3df'],
+  lightRail: ['輕鐵', 'Light Rail', '#d3a809'], tram: ['電車', 'Tram', '#0b8f5a'], sunferry: ['新渡輪', 'Sun Ferry', '#4aa3df'],
   fortuneferry: ['富裕小輪', 'Fortune Ferry', '#4aa3df'], hkkf: ['港九小輪', 'HKKF', '#4aa3df']
 };
 export const coName = co => CO[co] ? L(CO[co][0], CO[co][1]) : co;
@@ -139,8 +139,8 @@ export function setFlaps(el, text){
 // 字粒逐個字分開顯示，讀屏要當一個整體讀（「102」而唔係「一、零、二」）
 export const routeTiles = (route, key) => { const n = [...String(route)].length; return `<div class="rt${n >= 5 ? ' s5' : n === 4 ? ' s4' : ''}" role="img" aria-label="${esc(route)}">${flaps(route, key)}</div>`; };
 // 路線字粒：港鐵用綫名、渡輪用「渡輪」，其他用路線號碼
-export const tilesFor = (r, key) => !r ? routeTiles('?') : r.co[0] === 'mtr' ? lineTiles(r.route) : r.co[0] === 'lightRail' ? lrtTiles(r.route) : FERRY.has(r.co[0]) ? routeTiles(L('渡輪', 'BOAT'), key) : routeTiles(r.route, key);
-export const routeLabel = r => !r ? '' : r.co[0] === 'mtr' ? lineName(r.route) : r.co[0] === 'lightRail' ? L('輕鐵 ', 'LR ') + r.route.replace('*', '') : FERRY.has(r.co[0]) ? coName(r.co[0]) : r.route;
+export const tilesFor = (r, key) => !r ? routeTiles('?') : r.co[0] === 'mtr' ? lineTiles(r.route) : r.co[0] === 'lightRail' ? lrtTiles(r.route) : FERRY.has(r.co[0]) ? routeTiles(L('渡輪', 'BOAT'), key) : r.co[0] === 'tram' ? routeTiles(L('電車', 'TRAM'), key) : routeTiles(r.route, key);
+export const routeLabel = r => !r ? '' : r.co[0] === 'mtr' ? lineName(r.route) : r.co[0] === 'lightRail' ? L('輕鐵 ', 'LR ') + r.route.replace('*', '') : FERRY.has(r.co[0]) || r.co[0] === 'tram' ? coName(r.co[0]) : r.route;
 export const lineTiles = c => `<div class="rt ln${darkText(c) ? ' dark' : ''}" style="--c:${lineColor(c)}" role="img" aria-label="${esc(lineName(c))}">${[...lineShort(c)].slice(0, 3).map(x => `<span class="f">${esc(x)}</span>`).join('')}</div>`;
 
 /* ---------- 數據載入 ---------- */
@@ -171,6 +171,12 @@ async function downloadOnce(cache, onProgress, parse, signal, beat){
   if (cache) { try { await cache.put(DATA_URL, new Response(text, {headers: {'Content-Type': 'application/json'}})); store.set('dbTime', Date.now()); store.set('dbMeta', meta); } catch {} }
   return j;
 }
+// 電車唔喺 hkbus 份資料入面：用運輸署開放數據另外整（tools/tram），開 app 時合併
+export async function addTram(db){
+  try { const t = await fetch('data/tram.json').then(r => r.json()); Object.assign(db.routeList, t.routeList); Object.assign(db.stopList, t.stopList); } catch {}
+}
+// 「搭邊架」用：電車冇編號，同一個站有幾條線，要連埋終點先分到
+export const rideName = r => routeLabel(r) + (r?.co[0] === 'tram' ? L(`（往${nm(r.dest)}）`, ` to ${nm(r.dest)}`) : '');
 // 用緊流動數據？（只有 Android Chrome 答到；iPhone 一律當唔知）
 export const onCellular = () => { const c = navigator.connection; return !!c && (c.type === 'cellular' || c.saveData === true); };
 // 背景更新：先用 HEAD 睇伺服器份資料有冇改過，有改先下載成 8 MB
@@ -684,32 +690,18 @@ const PAIR = {CEN: 'HOK', HOK: 'CEN', TST: 'ETS', ETS: 'TST'};
 export const sameFareZone = (a, b) => a === b || PAIR[a] === b;
 export const isMtrStation = id => (S.IDX.get(id) || []).some(e => e.co === 'mtr');
 export const fareAt = (r, seq) => { const f = r.fares?.[seq]; return f != null && f !== '' ? +f : null; };
-// 按車費類別調整（成人 / 學生港鐵半價 / 長者及合資格殘疾人士 $2 優惠；機場快綫及 A/NA 機場巴除外）
+// 巴士、小巴、渡輪、電車按車費類別調整：長者及合資格殘疾人士「兩蚊兩折」（A／NA 機場巴除外），學生冇優惠
 export function adjustFare(f, co, route){
-  if (f == null) return null;
-  const ft = S.set.fareType || 'adult';
-  if (ft === 'adult') return f;
-  const rn = String(route || '').toUpperCase();
-  if (ft === 'student') {
-    if (co === 'mtr' && rn !== 'AEL' && f <= 26) return Math.max(2, Math.round(f * 5) / 10);
-    return f;
-  }
-  if (ft === 'elderly') {
-    if (co === 'mtr' && rn === 'AEL') return f;
-    if (/^(?:A|NA)\d/.test(rn)) return f;
-    return Math.min(f, 2);
-  }
-  return f;
+  if (f == null || S.set.fareType !== 'elderly') return f;
+  return /^(?:A|NA)\d/.test(String(route || '').toUpperCase()) ? f : joyFare(f);
 }
+export const railFare = (co, a, b) => (co === 'mtr' ? mtrFare : lrtFare)(a, b, S.set.fareType || 'adult');
 // 一程車嘅八達通車費：港鐵、輕鐵按上落車站計，巴士小巴按上車站分段收費，再按車費類別調整
 export function legFare(r, co, bseq, aseq){
   const st = r.stops[co] || [];
-  let raw = null;
-  if (co === 'mtr' && r.route === 'AEL') raw = null;     // 機場快綫另有票價，開放數據冇：寧願唔講，唔好當普通港鐵計
-  else if (co === 'mtr') raw = aseq == null ? null : mtrFare(st[bseq], st[aseq]);
-  else if (co === 'lightRail') raw = aseq == null ? null : lrtFare(st[bseq], st[aseq]);
-  else raw = fareAt(r, bseq);
-  return adjustFare(raw, co, r.route);
+  if (co === 'mtr' && r.route === 'AEL') return null;     // 機場快綫另有票價，開放數據冇：寧願唔講，唔好當普通港鐵計
+  if (co === 'mtr' || co === 'lightRail') return aseq == null ? null : railFare(co, st[bseq], st[aseq]);
+  return adjustFare(fareAt(r, bseq), co, r.route);
 }
 export {mtrFare, lrtFare};
 export const money = v => v == null ? '' : '$' + (Math.round(v * 10) / 10).toFixed(1);

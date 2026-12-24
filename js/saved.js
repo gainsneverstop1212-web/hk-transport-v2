@@ -92,13 +92,13 @@ function drawSettings(){
   const ae = document.activeElement;
   if (ae && ae.tagName === 'INPUT' && $('setl')?.contains(ae)) return;
   const sp = [[60, '慢', 'Slow'], [75, '正常', 'Normal'], [90, '快', 'Fast']];
-  const ft = [['adult', '成人', 'Adult'], ['student', '學生', 'Student'], ['elderly', '$2 長者', '$2 JoyYou']];
+  const ft = [['adult', '成人', 'Adult'], ['student', '學生', 'Student'], ['elderly', '長者', 'JoyYou']];
   const advOpen = !!$('setl').querySelector('.adv-set')?.open;      // 重畫唔會收埋返
   $('setl').innerHTML = `
     <div class="set-r"><span>${L('字體大小', 'Text size')}<small class="set-s">${L('長者或者睇唔清可以揀大字', 'Larger text for easier reading')}</small></span><div class="seg">${[['normal', '標準', 'Normal'], ['large', '大', 'Large'], ['xl', '特大', 'X-Large']].map(([v, zh, en]) => `<button type="button" data-a="text" data-v="${v}" aria-pressed="${S.set.text === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('語言', 'Language')}</span><div class="seg">${[['zh', '中文'], ['en', 'English']].map(([k, t]) => `<button type="button" data-a="lang" data-v="${k}" aria-pressed="${S.set.lang === k}">${t}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('深淺色', 'Appearance')}</span><div class="seg">${[['auto', '跟手機', 'Auto'], ['light', '淺色', 'Light'], ['dark', '深色', 'Dark']].map(([v, zh, en]) => `<button type="button" data-a="theme" data-v="${v}" aria-pressed="${(S.set.theme || 'auto') === v}">${L(zh, en)}</button>`).join('')}</div></div>
-    <div class="set-r"><span>${L('車費類別', 'Fare type')}<small class="set-s">${L('影響路線車費同「最平」排序（學生＝港鐵約半價；$2＝長者／樂悠咭優惠）', 'Applies to route fares & Cheapest sort (Student = ~50% off MTR; $2 = JoyYou)')}</small></span><div class="seg">${ft.map(([v, zh, en]) => `<button type="button" data-a="fareType" data-v="${v}" aria-pressed="${(S.set.fareType || 'adult') === v}">${L(zh, en)}</button>`).join('')}</div></div>
+    <div class="set-r"><span>${L('車費類別', 'Fare type')}<small class="set-s">${L('影響車費同「最平」排序。長者／樂悠咭：$10 或以下收 $2，以上收兩折；羅湖、落馬洲同機場巴除外。學生：只有港鐵同輕鐵優惠。', 'Used for fares and the Cheapest sort. JoyYou: $2 up to $10, then 20% of the adult fare, except Lo Wu, Lok Ma Chau and airport buses. Student: MTR and Light Rail only.')}</small></span><div class="seg">${ft.map(([v, zh, en]) => `<button type="button" data-a="fareType" data-v="${v}" aria-pressed="${(S.set.fareType || 'adult') === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('步速（計出門時間用）', 'Walking pace')}</span><div class="seg">${sp.map(([v, zh, en]) => `<button type="button" data-a="walk" data-v="${v}" aria-pressed="${S.set.walk === v}">${L(zh, en)}</button>`).join('')}</div></div>
     ${doorRow()}
     <div class="set-r"><span>${L('出門同落車通知', 'Leave & alight alerts')}</span><button class="btn-d sm" data-a="notif" type="button">${'Notification' in window ? (Notification.permission === 'granted' ? L('已開啟', 'On') : L('開啟', 'Turn on')) : (IOS_TAB ? L('要先加到主畫面', 'Add to Home Screen first') : L('唔支援', 'Unsupported'))}</button></div>

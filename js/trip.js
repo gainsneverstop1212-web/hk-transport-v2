@@ -1,9 +1,10 @@
 // 港住走 · 出門倒數模式（由出門、等車、搭車到落車提示）
-import {S, $, esc, store, L, nm, hhmm, mins, now, setFlaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait, guessDep, railNext, mtrTip,
+import {S, $, esc, store, L, nm, hhmm, mins, now, setFlaps, tilesFor, routeLabel, rideName, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait, guessDep, railNext, mtrTip,
   speak, notify, chime, primeSound, toast, icon, saveSettings} from './core.js';
 import {legExit, exitNear, exitTxt, spotOf, spotTxt, saveSpot, SPOTS, MTR_FAST} from './exits.js';
 import {saveIcs} from './ics.js';
 import {cycle, etaFor} from './eta.js';
+import {isRoad, jamMin, loadTraffic} from './traffic.js';
 import {holding, openSheet, closeSheet, addLayer, back, on, emit, gpsOn} from './ui.js';
 import {planTrip, toTrip, legChips} from './plan.js';
 import {logTrip} from './habit.js';
@@ -134,6 +135,7 @@ function watchGps(){
 async function load(){
   if (!trip) return;
   const memo = cycle();
+  if (trip.legs.some(l => isRoad(l.co))) loadTraffic();
   await Promise.all(trip.legs.map(async (l, i) => {
     if (i < trip.li) return;
     const r = S.DB.routeList[l.key];
@@ -178,7 +180,7 @@ function chain(){
   let t = T0;
   for (let i = 0; i < trip.legs.length; i++) {
     const l = trip.legs[i], r = S.DB.routeList[l.key];
-    const ride = l.aseq != null ? rideMin(r, l.co, l.bseq, l.aseq) * 60000 : 0;
+    const ride = l.aseq != null ? (rideMin(r, l.co, l.bseq, l.aseq) + (isRoad(l.co) ? jamMin(r, l.co, l.bseq, l.aseq) : 0)) * 60000 : 0;
     if (i < trip.li) { out.push(null); continue; }
     if (i === trip.li && trip.stage === 'ride') { const b = trip.boardedAt[i] || T0; out.push({boardT: b, alightT: b + ride, live: true, boarded: true}); t = b + ride; continue; }
     let earliest;
@@ -210,7 +212,7 @@ const clock = ms => {
   const neg = ms < 0, s = Math.floor(Math.abs(ms) / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
   return (neg ? '-' : '') + (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(ss).padStart(2, '0');
 };
-const rname = l => routeLabel(S.DB.routeList[l.key]);
+const rname = l => rideName(S.DB.routeList[l.key]);
 const tiles = l => tilesFor(S.DB.routeList[l.key]);
 const Y = t => `<em>${hhmm(t)}</em>`;
 

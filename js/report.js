@@ -50,7 +50,7 @@ export function openReport(){
       <div class="rp-2"><div><b>${s.n}</b><small>${L('程車', s.n === 1 ? 'trip' : 'trips')}</small></div><div><b>${dur(s.min)}</b><small>${L('由出門到目的地', 'door to door')}</small></div></div>
       <section class="card"><h2 class="sec0">${L('最常搭', 'Most used')}</h2>${s.lines.slice(0, 5).map(([k, n]) => `<div class="rp-l"><span>${esc(lname(k))}</span><i style="--w:${Math.round(n / top * 100)}%"></i><b>${n}</b></div>`).join('')}</section>
       <section class="card"><h2 class="sec0">${L('政府車費補貼', 'Government fare subsidy')}</h2><p class="rp-s">${sub ? L(`估計可以攞返 <b>${money(sub)}</b>`, `You may get back about <b>${money(sub)}</b>`) : L(`仲差 <b>${money(500 - s.fare)}</b> 先有補貼`, `<b>${money(500 - s.fare)}</b> below the subsidy threshold`)}</p>
-      <p class="hint">${L('每月合資格車費超出 $500 嘅部分補貼三分之一，上限 $400。呢度只計到有用倒數嘅行程，實際金額以運輸署為準。', 'One third of eligible monthly fares above $500, up to $400. This only counts trips tracked here; the Transport Department decides the actual amount.')}</p></section>
+      <p class="hint">${L('每月合資格車費超出 $500 嘅部分補貼三分之一，上限 $400。呢度只計到有用倒數嘅行程，亦未計巴士轉乘優惠，實際金額以運輸署為準。', 'One third of eligible monthly fares above $500, up to $400. This only counts trips tracked here; the Transport Department decides the actual amount.')}</p></section>
       <details class="more"><summary>${L(`睇晒 ${s.n} 程`, `All ${s.n} trips`)}</summary>${[...s.list].reverse().map(e => `<div class="rp-t"><span>${new Date(e.t + 288e5).getUTCDate()}${L('日', '')} ${hhmm(e.t)}</span><span>${esc(e.lines.map(lname).join(L(' 轉 ', ' + ')))}</span><b>${e.unk ? '—' : money(e.fare)}</b></div>`).join('')}</details>
       <button class="lk" data-r="clear" type="button">${L('清除呢個月嘅紀錄', 'Clear this month')}</button>`}
     </div>`;

@@ -1,7 +1,8 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, railNight, railRuns, nightRailSig, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, railNight, railRuns, nightRailSig, legFare, railFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY, hkMidnight} from './core.js';
 import {nightRailCheck, cycle, etaFor} from './eta.js';
+import {isRoad, jamMin, tunnelJam, loadTraffic} from './traffic.js';
 import {attachPicker, go, on, places, placeList, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin, roadPath} from './map.js';
 import {startTrip} from './trip.js';
@@ -129,6 +130,8 @@ function bannedAt(t, lenient, fut){
   return banCache.get(b);
 }
 let railKeyList = null;
+let tramSet = null;
+const tramKeys = () => tramSet ||= Object.keys(S.DB.routeList).filter(k => rt(k).co[0] === 'tram');
 const railKeys = () => railKeyList || (railKeyList = Object.entries(S.DB.routeList).filter(([, r]) => r.co[0] === 'mtr' || r.co[0] === 'lightRail').map(([k]) => k));
 // 搜尋結果（未計實時）記 10 分鐘：每分鐘自動更新、揀第二班都唔使重新計一次
 // fut：「幾點前到」要用到埗時間判斷，否則一個鐘後先開嘅行程會揀咗迪士尼散場專車呢類冇時間表嘅線
@@ -162,11 +165,14 @@ export async function staticPlan(from, to, onStep, t0 = now(), radius = R_END, l
       for (const x of c.slice(0, 30)) { const o = rebuild(best, x.k, x.sid, x.dd); if (o && o.legs.length > 1) { add(o); got.push(o); } }
       return got;
     };
-    const first = harvest(raptor(O, dMap, ban, t0));
+    // 電車平但慢：主要搜尋唔計電車（免得佔咗中途站，令快啲嘅方案消失），兩頭附近有電車站先另外搵多次
+    const trams = tramKeys(), noTram = new Set([...ban, ...trams]);
+    const first = harvest(raptor(O, dMap, noTram, t0));
     const top = first.sort((a, b) => a.est - b.est)[0];
-    if (top) for (const l of top.legs.slice(0, 2)) { await yieldUI(); harvest(raptor(O, dMap, new Set([...ban, l.key]), t0)); }
+    if (top) for (const l of top.legs.slice(0, 2)) { await yieldUI(); harvest(raptor(O, dMap, new Set([...noTram, l.key]), t0)); }
     // 唔搭港鐵嘅後備方案：好多人寧願慢少少都要平啲、或者有位坐
-    if (top && top.legs.some(l => l.co === 'mtr')) { await yieldUI(); harvest(raptor(O, dMap, new Set([...ban, ...railKeys()]), t0)); }
+    if (top && top.legs.some(l => l.co === 'mtr')) { await yieldUI(); harvest(raptor(O, dMap, new Set([...noTram, ...railKeys()]), t0)); }
+    if ([...O.map(x => x.id), ...dMap.keys()].some(id => String(id).startsWith('TRAM'))) { await yieldUI(); harvest(raptor(O, dMap, ban, t0)); }
   }
   let res = [...out.values()].filter(o => !pointless(o, from, to));
   // 方案太少（例如目的地附近冇直達站）：擴大起點、終點嘅搜尋範圍再搵一次
@@ -257,7 +263,7 @@ async function etaBy(memo, l, r){
 }
 async function refine(o, memo, at){
   const t0 = at || now(), future = !!at && isFuture(at);
-  let t = t0 + o.walk0 * 60000; o.times = []; o.unsure = false; o.dead = false; o.timetable = !!future;
+  let t = t0 + o.walk0 * 60000; o.times = []; o.unsure = false; o.dead = false; o.jam = 0; o.tun = null; o.timetable = !!future;
   for (let i = 0; i < o.legs.length; i++) {
     const l = o.legs[i], r = rt(l.key);
     l.xferMin = 0;
@@ -289,8 +295,12 @@ async function refine(o, memo, at){
       else { o.dead = true; boardT = t + avgWait(r, l.co, t) * 60000; }
       o.unsure = true;
     }
-    const ride = rideMin(r, l.co, l.bseq, l.aseq) * 60000;
-    o.times.push({boardT, live, alightT: boardT + ride, plat: c?.plat || null});
+    // 塞車：只計一個鐘內嘅車程（再遲就唔知），路段車速計入時間，隧道車龍淨係提示
+    const road = !future && isRoad(l.co) && boardT - now() < 3600e3, jam = road ? jamMin(r, l.co, l.bseq, l.aseq) : 0, tn = road ? tunnelJam(r, l.co, l.bseq, l.aseq) : null;
+    if (tn && (!o.tun || tn.add > o.tun.add)) o.tun = tn;
+    o.jam += jam;
+    const ride = (rideMin(r, l.co, l.bseq, l.aseq) + jam) * 60000;
+    o.times.push({jam, boardT, live, alightT: boardT + ride, plat: c?.plat || null});
     t = boardT + ride;
   }
   o.arriveT = t + o.walkEnd * 60000;
@@ -312,7 +322,7 @@ export function fareGroups(legs){
       let j = i; while (j + 1 < legs.length && legs[j + 1].co === 'mtr' && sameFareZone(legs[j].alight, legs[j + 1].board)) j++;
       const a = rt(legs[i].key).stops.mtr[legs[i].bseq], b = rt(legs[j].key).stops.mtr[legs[j].aseq];
       const hasAel = legs.slice(i, j + 1).some(x => rt(x.key).route === 'AEL');
-      out.push({from: i, to: j, ael: hasAel, f: hasAel ? null : adjustFare(mtrFare(a, b), 'mtr', rt(legs[i].key).route)}); i = j; continue;
+      out.push({from: i, to: j, ael: hasAel, f: hasAel ? null : railFare('mtr', a, b)}); i = j; continue;
     }
     out.push({from: i, to: i, f: legFare(rt(l.key), l.co, l.bseq, l.aseq)});
   }
@@ -320,7 +330,8 @@ export function fareGroups(legs){
 }
 // 「最早到」：嚴格按到達時間排（顯示出嚟一定由早到遲）；同一分鐘到就有實時到站嘅排先。估算方案會用橙色標明
 // 行路耐過 12 分鐘：唔會單憑早一兩分鐘到就排喺搭車前面
-const feelT = o => Math.floor(o.arriveT / 60000) + (o.walkOnly ? Math.max(0, o.walk0 - 12) / 2 : 0);
+// 隧道有車龍：巴士多數有專線，當慢一半嚟排次序
+const feelT = o => Math.floor(o.arriveT / 60000) + (o.tun ? Math.round(o.tun.add / 2) : 0) + (o.walkOnly ? Math.max(0, o.walk0 - 12) / 2 : 0);
 const SORTS = {
   fast: (a, b) => feelT(a) - feelT(b) || (!!a.unsure - !!b.unsure) || a.legs.length - b.legs.length,
   cheap: (a, b) => (a.fareUnknown - b.fareUnknown) || (a.fare - b.fare) || a.arriveT - b.arriveT,
@@ -331,6 +342,8 @@ export async function planTrip(from, to, limit = 6, opt = {}){
   const sort = opt.sort || 'fast';
   const t0 = opt.at || now();
   const at0 = opt.arriveBy ? Math.max(now(), opt.arriveBy - 3600e3) : t0;
+  const road = !opt.at && !opt.arriveBy ? loadTraffic() : null;      // 同時攞塞車情況，計完路線先等佢
+  opt.road = road;
   await nightRailCheck();
   const first = await tryPlan(from, to, limit, opt, sort, at0, false);
   // 日頭淨係得冇時間表嘅路線（例如馬灣）：放寬再搵一次，會標明係估算
@@ -345,7 +358,7 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
   const pick = [], perFirst = new Map();
   for (const c of cands) {                                    // 唔好全部都係同一條頭程
     const k = c.legs[0] ? rt(c.legs[0].key).route : 'walk';
-    const n = perFirst.get(k) || 0; if (n >= 2) continue;
+    const n = perFirst.get(k) || 0; if (n >= (c.legs[0] && (c.legs[0].co === 'mtr' || c.legs[0].co === 'lightRail') ? 5 : 2)) continue;      // 港鐵做頭程好普遍：留多幾個，免得頭兩個冇車就冇晒港鐵選擇
     perFirst.set(k, n + 1); pick.push(c);
     if (pick.length >= 24) break;
   }
@@ -356,6 +369,7 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
     const list = tidy(q.filter(o => !o.dead && !o.legs.some(l => noTimetable(rt(l.key), at0, false))), sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
     if (list.length && !pick.some(o => o.walkOnly)) opt.onQuick(list);
   }
+  await opt.road;
   const memo = Object.assign(cycle(), {hot: !!opt.wait, until: opt.wait ? Date.now() + opt.wait : 0});
   await Promise.all(pick.map(o => { const a = opt.arriveBy ? Math.max(now(), opt.arriveBy - o.walk0 * 60000) : opt.at || now(); return o.walkOnly ? Object.assign(o, {times: [], arriveT: a + o.walk0 * 60000, leaveT: a, fare: 0, walkSum: o.walk0 - (o.door || 0), fareUnknown: false, timetable: !!opt.at || !!opt.arriveBy}) : opt.arriveBy ? refineBy(o, memo, opt.arriveBy) : refine(o, memo, opt.at); }));
   opt.failed = !!memo.bad && !memo.good; opt.missed = opt.failed || !!memo.late;       // 全部攞唔到；有啲等唔切
@@ -383,7 +397,8 @@ function beats(a, b, sort){
   // 快得幾分鐘但貴好多（例如搭觀光巴士、機場巴士行一小段）：每快 1 分鐘最多值 $1.5，另加 $4
   if (sort !== 'walk' && !a.fareUnknown && !b.fareUnknown && a.walkSum <= b.walkSum + 8) {
     const slower = Math.max(0, -(sort === 'arrive' ? early : late)) / 60000;
-    if (slower <= 20 && durOf(a) <= durOf(b) + 25 * 60000 && b.fare - a.fare > 4 + 1.5 * Math.max(slower, (durOf(a) - durOf(b)) / 60000)) return true;
+    // 電車平到咩都贏：慢 3 分鐘以上就兩個都留低，等用家自己揀
+    if (slower <= 20 && !(slower >= 3 && a.legs.some(l => l.co === 'tram')) && durOf(a) <= durOf(b) + 25 * 60000 && b.fare - a.fare > 4 + 1.5 * Math.max(slower, (durOf(a) - durOf(b)) / 60000)) return true;
   }
   if (sort === 'arrive' ? early < 0 : late < 0 || durOf(a) > durOf(b) + 60000) return false;
   const gap = sort === 'arrive' ? early : late, near = sort === 'cheap' ? .05 : gap >= 8 * 60000 ? 1.5 : .05;     // 慢成 8 分鐘先平幾毫子，都唔算有用
@@ -485,7 +500,7 @@ export function initPlan(){
     </div>
     <div class="seg full" id="pSort" role="group" aria-label="${L('排序', 'Sort')}">${SORT_UI.map(([k, zh, en, sz, se]) => `<button type="button" data-s="${k}" aria-label="${L(zh, en)}">${L(sz, se)}</button>`).join('')}</div>
     <div class="p-opts">
-      <details class="pinfo"><summary>${L('最多轉 3 次車 · 點計？', 'Up to 3 changes · how it works')}</summary><p>${L('包括巴士、小巴、港鐵、輕鐵同渡輪。「而家出發」用實時到站計，每分鐘自動更新；「幾點出發」「幾點前到」按時間表估。港鐵、輕鐵大約凌晨 1 點至 6 點冇車，嗰段時間會改搵通宵巴士。車費按「設定」嘅八達通類別（成人／學生／$2 長者）計算，未計轉乘優惠；機場快綫冇開放票價，所以唔會顯示車費。長洲同大澳船程按普通船計。', 'Covers bus, minibus, MTR, Light Rail and ferries. Leave now uses live arrivals and refreshes every minute; Leave at / Arrive by use timetables. MTR and Light Rail stop roughly 1am–6am, so overnight buses are used then. Fares follow your Settings fare type (Adult / Student / $2 JoyYou), before interchange discounts. Airport Express fares are not in the open data. Cheung Chau and Tai O sailings assume ordinary ferries.')}</p></details>
+      <details class="pinfo"><summary>${L('最多轉 3 次車 · 點計？', 'Up to 3 changes · how it works')}</summary><p>${L('包括巴士、小巴、港鐵、輕鐵、電車同渡輪。「而家出發」用實時到站計，每分鐘自動更新；巴士、小巴會按主要道路而家嘅車速加塞車時間，隧道有車龍會另外提你（按私家車計，巴士通常快啲）；電車冇實時數據，按時間表估。「幾點出發」「幾點前到」按時間表估。港鐵、輕鐵大約凌晨 1 點至 6 點冇車，嗰段時間會改搵通宵巴士。車費按「設定」嘅八達通類別（成人／學生／長者）計算，未計轉乘優惠；機場快綫冇開放票價，所以唔會顯示車費。長洲同大澳船程按普通船計。', 'Covers bus, minibus, MTR, Light Rail, trams and ferries. Leave now uses live arrivals and refreshes every minute; bus and minibus rides include current delays on main roads, and tunnel queues are flagged separately (measured for cars, buses are usually quicker); trams have no live data, so times are timetable estimates. Leave at / Arrive by use timetables. MTR and Light Rail stop roughly 1am–6am, so overnight buses are used then. Fares follow your Settings fare type (Adult / Student / JoyYou), before interchange discounts. Airport Express fares are not in the open data. Cheung Chau and Tai O sailings assume ordinary ferries.')}</p></details>
       <button class="chip sm" id="pNoAir" type="button" aria-pressed="${noAir}">${L('避開機場線', 'No airport bus')}</button>
     </div>
     </div><div id="pRes"></div></div>`;
@@ -650,6 +665,13 @@ function suggestHtml(){
     <div>${!places.home ? `<button class="btn-d sm" data-save="home" type="button">${L('設為屋企', 'Home')}</button>` : ''}${!places.work ? `<button class="btn-d sm" data-save="work" type="button">${L('設為公司／學校', 'Work or School')}</button>` : ''}<button class="btn-d sm" data-save="custom" type="button">${L('加做常用地點', 'Add to places')}</button><button class="btn-d sm" data-save="no" type="button">${L('唔使', 'No thanks')}</button></div></div>`;
 }
 
+export const tunTxt = o => L(`${o.tun.name}有車龍，或者遲 ${o.tun.add} 分鐘`, `Queue at ${o.tun.name}, up to ${o.tun.add} min late`);
+// 巴士轉乘優惠：巴士公司嘅網站條款唔准轉載，所以唔估減幾多，淨係標明同連去官方查詢（運輸署都係咁做）
+const FRAN = new Set(['kmb', 'ctb', 'nlb']);
+const BBI = {kmb: ['九巴／龍運', 'KMB / LWB', 'https://www.kmb.hk/interchange_bbi.html'], ctb: ['城巴', 'Citybus', 'https://www.citybus.com.hk/concession/tc/route'], nlb: ['嶼巴', 'NLB', 'https://www.newlantaobus.com/']};
+const bbiCos = o => { const out = new Set(); o.legs.forEach((l, i) => { const p = o.legs[i - 1]; if (p && FRAN.has(l.co) && FRAN.has(p.co)) { out.add(p.co); out.add(l.co); } }); return [...out]; };
+export const bbi = o => bbiCos(o).length > 0;
+const bbiLinks = o => bbi(o) ? `<p class="hint">${L('呢程可能有巴士轉乘優惠，實際車費或者平啲：', 'This trip may qualify for a bus transfer discount: ')}${bbiCos(o).map(c => `<a href="${BBI[c][2]}" target="_blank" rel="noopener">${L('查' + BBI[c][0] + '優惠', 'Check ' + BBI[c][1])}</a>`).join(L('、', ', '))}</p>` : '';
 // 方案卡用嘅精簡版：只列搭乜車，箭嘴跟住後面嗰程，唔會孤零零跌落下一行
 function rideChips(o){
   if (o.walkOnly) return `<span class="lc walk">${icon.walk}${L('行路去', 'Walk')}</span>`;
@@ -674,7 +696,7 @@ export function steps(o){
   const out = [], fg = new Map();
   for (const g of fareGroups(o.legs)) for (let k = g.from; k <= g.to; k++) fg.set(k, k === g.from ? (g.f != null ? ' · ' + money(g.f) + (g.to > g.from ? L('（港鐵全程）', ' (whole MTR trip)') : '') : g.ael ? ' · ' + L('包含機場快綫，車費未知', 'includes Airport Express, fare unknown') : '') : g.ael ? '' : ' · ' + L('港鐵轉綫，唔使再俾錢', 'MTR change, no extra fare'));
   o.legs.forEach((l, i) => {
-    const r = rt(l.key), tm = o.times[i], nStops = l.aseq - l.bseq, ride = Math.round(rideMin(r, l.co, l.bseq, l.aseq));
+    const r = rt(l.key), tm = o.times[i], nStops = l.aseq - l.bseq, ride = Math.round(rideMin(r, l.co, l.bseq, l.aseq)) + (tm.jam || 0);
     const name = routeLabel(r);
     const plat = tm.plat ? ' · ' + L(`${esc(tm.plat)} 號月台`, `Platform ${esc(tm.plat)}`) : '';
     const w0 = o.walk0 - (o.door || 0);
@@ -694,7 +716,7 @@ export function steps(o){
           : L(`喺 ${esc(stopName(l.board))} 轉車`, `Change at ${esc(stopName(l.board))}`);
       out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}${tip ? `<small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>` : ''}</li>`);
     }
-    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘`, `${nStops} stops, ~${ride} min`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
+    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘${tm.jam ? `，塞車多咗 ${tm.jam} 分鐘` : ''}`, `${nStops} stops, ~${ride} min${tm.jam ? `, ${tm.jam} min slower in traffic` : ''}`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
     const ex = legExit(o.legs, i, to), sp = spotTxt(o.legs, i, to);
     out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}${ex ? L(`，行 <strong class="exit">${esc(exitTxt(ex))}</strong>`, `, take <strong class="exit">${esc(exitTxt(ex))}</strong>`) : ''}${sp ? `<small class="mtr-tip">${esc(sp)}</small>` : ''}</li>`);
   });
@@ -747,8 +769,8 @@ function drawRes(){
         <span class="opt-arr"><small>${L('約', 'Arrive')}</small>${hhmm(o.arriveT)}<small>${L('到', '')}</small></span>
         <span class="opt-m"><span class="legs">${rideChips(o)}</span>
         <small>${sched ? `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b>` : lv < -1 ? `<b class="late">${L('已過出門時間', 'Leave time passed')}</b>` : lv <= 0 ? `<b class="go">${L('而家出門', 'Leave now')}</b>` : `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b> · ${L(`${lv} 分鐘後`, `in ${lv} min`)}`}</small><small class="facts">${[L(`全程 ${tot} 分鐘`, `${tot} min in all`), !o.legs.length ? '' : xf ? L(`轉 ${xf} 次車`, `${xf} change${xf > 1 ? 's' : ''}`) : L('直達', 'direct'),
-          !o.legs.length ? '' : o.fareUnknown ? (o.fare ? money(o.fare) + L(' 起', '+') : L('車費未知', 'fare unknown')) : money(o.fare), o.walkSum ? L(`行 ${o.walkSum} 分`, `walk ${o.walkSum} min`) : '', airTag, o.unsure && !sched ? `<span class="est">${L('部分時間係估算', 'partly estimated')}</span>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</small></span></button>
-      ${i === open ? `<div class="opt-x"><ol class="steps">${steps(o)}</ol>${actions(o)}</div>` : ''}
+          !o.legs.length ? '' : o.fareUnknown ? (o.fare ? money(o.fare) + L(' 起', '+') : L('車費未知', 'fare unknown')) : money(o.fare), o.walkSum ? L(`行 ${o.walkSum} 分`, `walk ${o.walkSum} min`) : '', bbi(o) ? L('未計轉乘優惠', 'before transfer discount') : '', o.tun ? `<span class="late">${esc(tunTxt(o))}</span>` : o.jam >= 3 ? L(`塞車多 ${o.jam} 分鐘`, `+${o.jam} min traffic`) : '', airTag, o.unsure && !sched ? `<span class="est">${L('部分時間係估算', 'partly estimated')}</span>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</small></span></button>
+      ${i === open ? `<div class="opt-x"><ol class="steps">${steps(o)}</ol>${bbiLinks(o)}${actions(o)}</div>` : ''}
     </article>`;
     }).join('');
   }
