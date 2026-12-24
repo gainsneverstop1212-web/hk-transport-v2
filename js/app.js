@@ -1,6 +1,6 @@
 // 港住走 · 開機
 import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, saveSettings, now, syncClockNow, applyTextSize, applyTheme} from './core.js';
-import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit} from './ui.js';
+import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit, placeList} from './ui.js';
 import {initHome} from './home.js';
 import {initNearby} from './nearby.js';
 import {initRoute} from './route.js';
@@ -38,6 +38,8 @@ function shell(){
   $('langBtn').setAttribute('aria-label', L('Switch to English', '轉做中文'));
   $('tabs').innerHTML = TABS.map(([k, zh, en, svg]) => `<button type="button" data-tab="${k}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span>${L(zh, en)}</span></button>`).join('') + '<span class="th" aria-hidden="true"></span>';
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+  const known = () => { $('langBtn').hidden = !!placeList().length; };      // 新用家先要即刻轉語言；之後喺「設定」改
+  known(); on('places', known);
   $('langBtn').onclick = () => { S.set.lang = S.set.lang === 'en' ? 'zh' : 'en'; saveSettings(); location.reload(); };
   $('newsBtn').setAttribute('aria-label', L('交通消息', 'Traffic news'));
   let newsT = 0;                                      // 連撳兩下唔好開咗又即刻閂

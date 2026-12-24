@@ -3,7 +3,7 @@ import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel
 import {openMeet, meetSoon} from './meet.js';
 import {openLast} from './lastcall.js';
 import {on, holding, go, places, placeList, favs} from './ui.js';
-import {planTrip, toTrip, planTo, latestTonight} from './plan.js';
+import {planTrip, toTrip, planTo, latestTonight, nightOf} from './plan.js';
 import {pickPlace, setPlace, editPlaces, loadFavEta, favRows, openFav} from './saved.js';
 import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
@@ -66,7 +66,7 @@ function paintRun(){
     if (holding(paintRun)) return true;
     sig = key; sigM = ''; $('hMore').innerHTML = '';
     el.innerHTML = `<section class="smart run">${isOff() ? `<p class="wx wx-amber" role="status"><span>${L('而家冇網絡，班次未必準。', 'You’re offline. Times may be wrong.')}</span></p>` : ''}<p class="sm-to">${L('行程進行緊', 'Trip in progress')}</p>${c.alert ? `<p class="trip-alert" role="alert">${esc(c.alert)}</p>` : ''}<h2>${esc(c.label)}</h2><div class="${num ? 'flaps' : 'trip-word'}" id="hRun" aria-hidden="true"></div>
-      <div class="trip-lines">${c.lines.map(x => `<p>${x}</p>`).join('')}</div><button class="btn-y big" type="button" data-h="run">${L('打開倒數', 'Open countdown')}</button><div class="links"><button class="lk" type="button" data-h="end">${L('結束行程', 'End trip')}</button><button class="lk" type="button" data-h="near">${L('附近車站', 'Nearby stops')}${icon.down}</button></div></section>`;
+      <div class="trip-lines">${c.lines.map(x => `<p>${x}</p>`).join('')}</div><button class="btn-y big" type="button" data-h="run">${L('打開倒數', 'Open countdown')}</button><div class="links"><button class="lk" type="button" data-h="end">${L('結束行程', 'End trip')}</button></div></section>`;
   }
   const f = $('hRun'); if (num) setFlaps(f, c.big); else if (f.textContent !== c.big) f.textContent = c.big;
   flapT = '';
@@ -169,7 +169,7 @@ function facts(o){
 }
 const names = o => o.legs.length ? o.legs.map(l => routeLabel(S.DB.routeList[l.key])).join(L(' 轉 ', ' then ')) : L('行過去', 'Walk');
 function infoCard(t){
-  const rows = [], mt = meetSoon(); let line = '';
+  const rows = [], mt = meetSoon(); let line = '', lateRow = false;
   if (mt) rows.push(`<button class="tool-r" type="button" data-h="meet"><span class="plc-t"><b>${esc(mt.title)}</b><small>${esc(mt.sub)}</small></span>${icon.chev}</button>`);
   if (rain?.b?.length) {
     const wet = rain.b.findIndex(x => x.mm >= .2), top = Math.max(2, ...rain.b.map(x => x.mm));
@@ -179,10 +179,11 @@ function infoCard(t){
   } else if (rain?.text) line = `<p class="fc">${L('天文台：', 'HKO: ')}${esc(rain.text)}</p>`;
   const h = new Date(now() + 288e5).getUTCHours();
   if (smart && (h >= 17 || h < 3)) {
-    const best = smart.opts.filter(o => o.legs.length && !o.legs.some(l => /^NA?\d/.test(S.DB.routeList[l.key].route))).map(o => ({o, t: latestTonight(o)})).filter(x => x.t > now()).sort((a, b) => b.t - a.t)[0];
-    if (best) { const left = mins(best.t); rows.push(`<div class="info"><div><b class="${left < 45 ? 'late' : ''}">${left < 45 ? L('就快冇車，要出門喇', 'Last departures soon') : L(`今晚最遲幾點出門去${esc(t.label)}`, `Latest you can leave for ${esc(t.label)}`)}</b><small>${L(`搭 ${esc(names(best.o))}，已預鬆啲`, `By ${esc(names(best.o))}, with some margin`)}</small></div><span class="v">${hhmm(best.t)}</span></div>`); }
+    const best = smart.opts.filter(o => o.legs.length && !o.legs.some(l => /^NA?\d/.test(S.DB.routeList[l.key].route))).map(o => ({o, t: latestTonight(o)})).filter(x => x.t > now() && x.t < nightOf() + 2 * 3600e3).sort((a, b) => b.t - a.t)[0];     // 凌晨 2 點後先收嘅係通宵車，唔算「今晚最遲」
+    if (best) { const left = mins(best.t); rows.push(`<button class="info" type="button" data-h="last"><div><b class="${left < 45 ? 'late' : ''}">${left < 45 ? L('就快冇車，要出門喇', 'Last departures soon') : L(`今晚最遲幾點出門去${esc(t.label)}`, `Latest you can leave for ${esc(t.label)}`)}</b><small>${L(`搭 ${esc(names(best.o))}，已預鬆啲`, `By ${esc(names(best.o))}, with some margin`)}</small></div><span class="v">${hhmm(best.t)}</span>${icon.chev}</button>`); lateRow = true; }
   }
-  if (h >= 18 || h < 2) rows.push(`<button class="tool-r" type="button" data-h="last"><span class="plc-t"><b>${L('散水時間', 'Last call')}</b><small>${L('同朋友出街？睇每個人最遲幾點走', 'Out with friends? See when each of you must leave')}</small></span>${icon.chev}</button>`);
+  // 上面嗰行撳入去就係散水時間：唔使再多一行
+  if (!lateRow && (h >= 18 || h < 2)) rows.push(`<button class="tool-r" type="button" data-h="last"><span class="plc-t"><b>${L('散水時間', 'Last call')}</b><small>${L('同朋友出街？睇每個人最遲幾點走', 'Out with friends? See when each of you must leave')}</small></span>${icon.chev}</button>`);
   return (rows.length ? `<section class="card">${rows.join('')}</section>` : '') + line;
 }
 const isOff = () => !navigator.onLine || !S.online;
@@ -212,12 +213,12 @@ function paint(t, loading){
       const h1 = lv <= 0 ? `<h1 class="say">${L('而家出門', 'Leave now')}</h1>` : `<h1 class="${lv >= 60 ? 'clk' : ''}"><span class="flaps" id="hFlap" aria-hidden="true"></span><span class="sr" id="hSr"></span><span class="w" aria-hidden="true">${lv >= 60 ? L('出門', 'Leave') : L('分鐘後<br>出門', 'min to<br>leave')}</span></h1>`;
       const tm = o.times[0];
       h = `<section class="smart">${head}${h1}<p class="lead">${L(`趕 <b>${hhmm(tm.boardT)}</b> 嘅 ${esc(routeLabel(S.DB.routeList[l0.key]))}`, `Catch the <b>${hhmm(tm.boardT)}</b> ${esc(routeLabel(S.DB.routeList[l0.key]))}`)}${tm.live ? '' : L('，時間係估計', ', estimated')}</p><p class="facts1">${facts(o)}</p>${bar(o)}
-        <button class="btn-y big" type="button" data-h="go">${L('開始出門倒數', 'Start countdown')}</button><div class="links">${lk('more', L('其他方案', 'More options'))}<button class="lk" type="button" data-h="near">${L('附近車站', 'Nearby stops')}${icon.down}</button></div></section>`;
+        <button class="btn-y big" type="button" data-h="go">${L('開始出門倒數', 'Start countdown')}</button>${smart.opts.length > 1 ? '' : `<div class="links">${lk('more', L('其他方案', 'More options'))}</div>`}</section>`;
       // 上面已經係揀咗嗰個，下面淨係列其他
       if (smart.opts.length > 1) m += `<section class="card opts" aria-label="${L('其他方案', 'Other options')}">${smart.opts.map((x, i) => {
         if (i === smart.i) return '';
         const w = mins(x.leaveT);
-        return `<button type="button" data-h="opt" data-i="${i}"><b>${esc(names(x))}</b><span class="t">${hhmm(x.arriveT)} <i>${L('到', 'arr')}</i></span><small>${w <= 0 ? L('而家出門', 'Leave now') : L(`${w} 分鐘後出門`, `Leave in ${w} min`)} · ${facts(x)}</small></button>`; }).join('')}</section>`;
+        return `<button type="button" data-h="opt" data-i="${i}"><b>${esc(names(x))}</b><span class="t">${hhmm(x.arriveT)} <i>${L('到', 'arr')}</i></span><small>${w <= 0 ? L('而家出門', 'Leave now') : L(`${w} 分鐘後出門`, `Leave in ${w} min`)} · ${facts(x)}</small></button>`; }).join('')}${lk('more', L('更多方案', 'More options'))}</section>`;
     }
   }
   if (t) m += infoCard(t);
@@ -249,7 +250,6 @@ function onClick(e){
   else if (a === 'go' && smart) startTrip({...toTrip(smart.opts[smart.i], smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
   else if (a === 'meet') openMeet();
   else if (a === 'last') openLast();
-  else if (a === 'near') $('v-near').querySelector('.where').scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
   else if (a === 'more' && smart) planTo({...smart.t}, S.here ? {...smart.from, here: true} : smart.from);
   else if (a === 'nav' && smart) window.open(walkUrl(smart.from, smart.t), '_blank', 'noopener');
 }

@@ -248,7 +248,6 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 .srow .search{width:100%}
 .located .where:not(.pick) .srow,#v-near:not(.located) :is(#nqBtn,#modeBtn){display:none}
 #nqBtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
-.nfilt.lite #nfBtn{display:none}
 .where .chips{margin-top:12px}
 .located .where:not(.pick) .chips{display:none}
 .status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;font-size:14px;color:var(--mut)}
@@ -875,3 +874,16 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
 .lst-n{margin:4px 0 0;font-size:14px;color:var(--mut)}
 .mt-f .round svg{width:18px;height:18px}
 .lst-t .flaps{width:max-content}
+
+/* v58：減少重複嘅掣 */
+#v-near.located #gpsBtn.tracking{display:none}
+body.mapmode #v-near.located #gpsBtn.tracking{display:grid}
+.opts .lk{display:inline-flex;width:auto;margin:4px 0 0;padding:8px 16px;border-radius:20px}
+button.info{width:100%;text-align:left;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px}
+button.info .chev{color:var(--mut);flex:none}
+span.star{opacity:1;color:var(--ink)}
+.nx .btn-y{width:100%;margin-top:14px}
+.sh-sub{margin:20px 0 4px;font-size:15px;font-weight:600}
+.sh-btns .links{padding:0 4px}
+#favRow svg{width:20px;height:20px}
+.addp{margin:4px 0 8px}

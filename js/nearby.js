@@ -2,7 +2,7 @@
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, reachMin, goText, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
   stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo, isSpecialSvc} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
-import {on, holding, setHere, startGps, stopGps, gpsOn, attachPicker, starBtn, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
+import {on, holding, setHere, startGps, stopGps, gpsOn, attachPicker, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
 import {openRoute} from './route.js';
 import {startTrip} from './trip.js';
@@ -32,7 +32,7 @@ export function initNearby(){
     <div class="srow"><div class="search">${icon.search}<input id="nq" type="search" placeholder="${L('搜尋車站或地方', 'Stop or place')}" autocomplete="off" enterkeyhint="search" aria-label="${L('搜尋車站或地方，例如：理工大學', 'Stop or place')}"><div class="results" id="nres" role="listbox"></div></div></div>
     <div class="chips" id="chips"></div>
   </section>
-  <div id="nstatus"></div><div id="nfilt" class="nfilt" hidden><div class="chips" id="nfChips"></div><button class="round" id="nfBtn" type="button" aria-expanded="false" aria-label="${L('篩選路線或者目的地', 'Filter by route or destination')}">${icon.search}</button><div class="nf-q" id="nfBox" hidden><input id="nfq" type="search" autocomplete="off" placeholder="${L('篩路線、目的地', 'Filter route or place')}" aria-label="${L('篩選附近路線', 'Filter nearby routes')}"></div></div><div id="board" class="board"></div></div>
+  <div id="nstatus"></div><div id="nfilt" class="nfilt" hidden><div class="chips" id="nfChips"></div><div class="nf-q" id="nfBox" hidden><input id="nfq" type="search" autocomplete="off" placeholder="${L('篩路線、目的地', 'Filter route or place')}" aria-label="${L('篩選附近路線', 'Filter nearby routes')}"></div></div><div id="board" class="board"></div></div>
   <div class="near-side"><div class="wrap"><div id="nmap" class="bigmap" hidden></div></div></div></div>`;
 
   $('gpsBtn').onclick = () => startGps(true);
@@ -53,7 +53,6 @@ export function initNearby(){
   });
   $('modeBtn').onclick = () => { mode = mode === 'map' ? 'list' : 'map'; store.set('nearMode', mode); paintCtrl(); render(); };
   $('nfChips').onclick = e => { const b = e.target.closest('[data-nf]'); if (!b) return; filtMode = b.dataset.nf; render(); refresh(groups.some(g => !g.loaded)); };
-  $('nfBtn').onclick = () => { const b = $('nfBox'), on = b.hidden; b.hidden = !on; $('nfBtn').setAttribute('aria-expanded', String(on)); if (on) $('nfq').focus(); else if (filtQ) { filtQ = ''; $('nfq').value = ''; render(); } };
   $('nfq').oninput = e => { const first = !filtQ; filtQ = e.target.value.trim().toLowerCase(); render(); if (first && filtQ) refresh(groups.some(g => !g.loaded)); };
   $('board').addEventListener('click', e => {
     if (e.target.closest('#allStops')) { showAll = true; render(); refresh(groups.some(g => !g.loaded)); return; }
@@ -262,7 +261,7 @@ function rowHtml(g, row){
   const etaTxt = l0 ? (m0 <= 0 ? L('即將到站', 'arriving now') : m0 >= 60 ? L(`${hhmm(l0.t)} 到`, `due ${hhmm(l0.t)}`) : L(`${m0} 分鐘後到`, `in ${m0} minutes`)) : (row.note || L('暫無班次', 'no service'));
   return `<div class="row${isFav(fid) ? ' fav' : ''}${row.stale ? ' stale' : ''}" data-row="${esc(fid)}" tabindex="0" role="button" aria-label="${esc(label + ' ' + L('往', 'to') + ' ' + dest + '，' + etaTxt)}">
     ${rt}<div class="dst"><b>${destHtml(dest)}</b><small>${sub}</small></div>
-    <div class="eta">${etaCell(row, 'e' + fid, need)}</div>${starBtn(fid, label + ' ' + dest)}${advice(row, need)}</div>`;
+    <div class="eta">${etaCell(row, 'e' + fid, need)}</div>${isFav(fid) ? `<span class="star" role="img" aria-label="${L('常用', 'Pinned')}">${icon.star(true)}</span>` : ''}${advice(row, need)}</div>`;
 }
 function rowMode(r){
   if (r.kind === 'mtr') return 'mtr';
@@ -294,7 +293,7 @@ function paintNearFilter(){
     }
   }
   if (!avail.has(filtMode)) filtMode = 'all';
-  box.classList.toggle('lite', !showAll && !filtQ);
+  $('nfBox').hidden = !showAll && !filtQ;                  // 睇晒全部車站先需要打字篩
   if (avail.size < 3 && !showAll) { box.hidden = true; filtMode = 'all'; return; }      // 得一種車就唔使篩
   $('nfChips').innerHTML = NEAR_MODES.filter(([k]) => avail.has(k)).map(([k, zh, en]) => `<button class="chip sm" type="button" data-nf="${k}" aria-pressed="${filtMode === k}">${L(zh, en)}</button>`).join('');
 }
@@ -439,26 +438,18 @@ async function drawMapOnce(){
 }
 
 /* ---------- 撳一行 ---------- */
+const favDesc = ({g, row}) => row.kind === 'bus' ? {kind: 'bus', key: row.key, co: row.srcs[0].co, stop: row.srcs[0].stop, seq: row.srcs[0].seq, srcs: row.srcs.map(s => ({co: s.co, stop: s.stop, seq: s.seq, key: s.key}))}
+  : row.kind === 'mtr' ? {kind: 'mtr', line: row.line, sta: row.sta, dir: row.dir, dest: row.dest} : {kind: 'lrt', stop: g.stops[0], route: row.route, dest: row.dest};
 function onBoardClick(e){
-  const fb = e.target.closest('[data-fav]');
-  if (fb) {
-    e.stopPropagation();
-    const id = fb.dataset.fav, x = rowsById.get(id);
-    if (!x) return;
-    const {row} = x;
-    const desc = row.kind === 'bus' ? {kind: 'bus', key: row.key, co: row.srcs[0].co, stop: row.srcs[0].stop, seq: row.srcs[0].seq, srcs: row.srcs.map(s => ({co: s.co, stop: s.stop, seq: s.seq, key: s.key}))}
-      : row.kind === 'mtr' ? {kind: 'mtr', line: row.line, sta: row.sta, dir: row.dir, dest: row.dest} : {kind: 'lrt', stop: x.g.stops[0], route: row.route, dest: row.dest};
-    toggleFav(id, desc);
-    return;
-  }
   const r = e.target.closest('[data-row]');
   if (!r) return;
   const x = rowsById.get(r.dataset.row);
   if (!x) return;
-  if (x.row.kind === 'bus') { rowSheet(x.g, x.row.key, x.row.srcs[0], [...x.row.cos], live(x.row), x.row.note); return; }
+  const fav = {id: r.dataset.row, desc: favDesc(x)};
+  if (x.row.kind === 'bus') { rowSheet(x.g, x.row.key, x.row.srcs[0], [...x.row.cos], live(x.row), x.row.note, fav); return; }
   const src = railEntry(x.g, x.row);
   if (!src) { toast(L('暫時搵唔到呢班車嘅路線資料', 'Route details unavailable')); return; }
-  rowSheet(x.g, src.key, src, [src.co], live(x.row), x.row.note);
+  rowSheet(x.g, src.key, src, [src.co], live(x.row), x.row.note, fav);
 }
 // 港鐵／輕鐵行：搵返對應嘅路線（綫、方向、目的地）
 function railEntry(g, row){
@@ -473,7 +464,7 @@ function railEntry(g, row){
   }
   return null;
 }
-function rowSheet(g, key, s, cos, list, note){
+function rowSheet(g, key, s, cos, list, note, fav){
   const r = S.DB.routeList[key], st = r.stops[s.co], si = stopServiceInfo(r, s.co, s.seq);
   const opts = st.slice(s.seq + 1).map((id, k) => `<option value="${s.seq + 1 + k}">${esc(stopName(id))}</option>`).join('');
   openSheet(`<div class="sh-head">${tilesFor(r)}<div><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${esc(nm(g.name))} · ${cos.map(coName).join(' + ')}</small></div></div>
@@ -481,7 +472,9 @@ function rowSheet(g, key, s, cos, list, note){
     <div class="sh-etas">${list.length ? list.slice(0, 3).map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}</small></span>`).join('') : `<span class="none">${esc(note || L('暫無班次', 'No service'))}</span>`}</div>
     <label class="fld"><span>${L('喺邊個站落車？（可以唔揀）', 'Get off at (optional)')}</span><select id="alight"><option value="">${L('未決定', 'Not sure yet')}</option>${opts}</select></label>
     <div class="sh-btns"><button class="btn-y big" id="goTrip" type="button">${icon.door}<span>${L('出門倒數', 'Leave countdown')}</span></button>
-    <button class="btn-d big" id="seeRoute" type="button">${icon.bus}<span>${L('睇成條路線', 'Whole route')}</span></button></div>`, card => {
+    <div class="links"><button class="lk" id="favRow" type="button"></button><button class="lk" id="seeRoute" type="button">${L('睇成條路線', 'Whole route')}${icon.chev}</button></div></div>`, card => {
+    const fb = card.querySelector('#favRow'), pf = () => { const y = isFav(fav.id); fb.innerHTML = `${icon.star(y)}${y ? L('已加入常用', 'Pinned') : L('加入常用', 'Pin')}`; fb.setAttribute('aria-pressed', String(y)); };
+    pf(); fb.onclick = () => { toggleFav(fav.id, fav.desc); pf(); };
     card.querySelector('#seeRoute').onclick = () => closeSheet(() => openRoute(key, s.stop));
     card.querySelector('#goTrip').onclick = () => {
       const a = card.querySelector('#alight').value;

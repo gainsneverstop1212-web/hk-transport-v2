@@ -383,7 +383,7 @@ export function openRoute(key, focusStop, extraKeys){
     const adv = !need || !up.length || (ok && mins(ok.t) >= 60) ? '' : ok ? `<p class="nx-go"><b>${goText(mins(ok.t) - need)}</b>${L(`，趕 ${hhmm(ok.t)} 嗰班`, ` for the ${hhmm(ok.t)}`)}</p>` : `<p class="nx-go">${L(`去到要 ${need} 分鐘，暫時嘅班次趕唔切`, `${need} min away. Too far for these departures`)}</p>`;
     el.innerHTML = `<div class="nx-h"><div><h2>${esc(stopName(id))}</h2><p>${[sel === nearest && S.here ? L('最近你', 'Nearest to you') : '', d != null && d < 3000 ? (door ? L(`落樓 ${door} + 行 ${walkTo(sel)} 分鐘`, `${door} min lift + ${walkTo(sel)} min walk`) : L(`行 ${walkTo(sel)} 分鐘`, `${walkTo(sel)} min walk`)) : ''].filter(Boolean).join(' · ')}</p></div>${last ? '' : starBtn(favSpec(id, sel).fid, r.route + ' ' + stopName(id))}</div>
       <div class="st-etas">${last ? `<span class="none">${L('呢度係總站，揀返之前嘅站上車', 'Last stop. Pick an earlier one to board')}</span>` : etaHtml()}</div>${adv}
-      <div class="links"><button class="lk" type="button" data-nxlist>${L('轉第二個站', 'Another stop')}${icon.down}</button>${last ? '' : `<button class="lk" type="button" data-nxgo>${L('出門倒數', 'Countdown')}${icon.chev}</button>`}</div>`;
+      ${last || board != null ? '' : `<button class="btn-y big" type="button" data-nxgo>${L('出門倒數', 'Countdown')}</button>`}`;
   }
 
 
@@ -416,13 +416,13 @@ export function openRoute(key, focusStop, extraKeys){
     paintNext();
     list.innerHTML = stops.map((id, i) => {
       const f = rail ? railFare(i) : adjustFare(fareAt(r, i), co, r.route), c = cum(i), isSel = i === sel;
-      const {fid} = favSpec(id, i), bd = rail ? badges.get(id) : '';
+      const bd = rail ? badges.get(id) : '';
       const stSi = isSel ? stopServiceInfo(r, co, i) : null;
       return `<li class="${isSel ? 'open' : ''}${i === board ? ' board' : ''}${i === alight ? ' alight' : ''}${bd ? ' xfer' : ''}${i === nearest && S.here ? ' near' : ''}" data-i="${i}">
         <button class="st-btn" type="button" aria-expanded="${isSel}"><span class="st-n">${rail ? '' : i + 1}</span><span class="st-name">${esc(stopName(id))}${rail && other(id) ? `<small class="st-en">${esc(other(id))}</small>` : ''}${bd ? `<span class="xbs">${bd}</span>` : ''}</span>
         <span class="st-m">${i === board ? `<em class="tag y">${L('上車', 'Board')}</em>` : i === alight ? `<em class="tag w">${L('落車', 'Alight')}</em>` : c != null ? `+${c}′` : i === nearest && S.here && rail ? `<em class="tag n">${L('最近', 'Near')}</em>` : ''}${f != null && (rail || i < stops.length - 1) ? `<small>${money(f)}</small>` : ''}</span></button>
         ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>${stSi ? `<p class="st-hrs${stSi.nearLast ? ' warn' : ''}">${L('此站頭班', 'First here')} ${stSi.approx ? '≈' : ''}${stSi.first} · ${L('尾班', 'Last')} ${stSi.approx ? '≈' : ''}${stSi.overnight ? L('翌日 ', 'next day ') : ''}${stSi.last}${stSi.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
-          <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="${board != null && i > board ? 'btn-d' : 'btn-y'} sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-y sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${i > 0 ? `<button class="btn-d sm" data-ride type="button">${L('到站叫我落車', 'Alert me here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}${starBtn(fid, r.route + ' ' + stopName(id))}</div></div>` : ''}
+          <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="${board != null && i > board ? 'btn-d' : 'btn-y'} sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-y sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${i > 0 ? `<button class="btn-d sm" data-ride type="button">${L('到站叫我落車', 'Alert me here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}</div></div>` : ''}
       </li>`;
     }).join('');
     const tb = pg.querySelector('#tripbar');
@@ -468,8 +468,6 @@ export function openRoute(key, focusStop, extraKeys){
     paint();
   }
   list.onclick = e => {
-    const fb = e.target.closest('[data-fav]');
-    if (fb) { const i = +fb.closest('li').dataset.i, {fid, desc} = favSpec(stops[i], i); toggleFav(fid, desc); paint(); return; }
     const li = e.target.closest('li'); if (!li) return;
     const i = +li.dataset.i;
     if (e.target.closest('[data-sta]')) { stationSheet(stops[i], co); return; }

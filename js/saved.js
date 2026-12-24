@@ -2,7 +2,6 @@
 import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, reachMin, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize, applyTheme} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, holding, emit, places, placeName, placeList, savePlaces, favs, toggleFav, openSheet, closeSheet, openPage, back, attachPicker} from './ui.js';
-import {planTo} from './plan.js';
 import {openRoute} from './route.js';
 import {learned, describe, clearHabits, scheduleHabitNotifs} from './habit.js';
 import {openReport, reportLine} from './report.js';
@@ -60,11 +59,10 @@ function drawTools(){
   $('setGo').innerHTML = row('settings', icon.gear, L('設定', 'Settings'), L('登入、字體大小、深淺色、步速、樓層、車費', 'Sign in, text size, appearance, pace, floors, fares'));
 }
 function drawPlaces(){
-  const row = (k, lab, p) => `<div class="plc-r"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(p ? placeName(k, p) : lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>
-    ${p ? `<button class="btn-d sm plc-go" data-a="go" data-k="${k}" type="button">${L('去呢度', 'Go')}</button>` : ''}<button class="btn-d sm${p ? ' plc-set' : ''}" data-a="${p ? 'edit' : 'set'}" data-k="${k}" type="button">${p ? L('更改', 'Change') : L('設定', 'Set')}</button>${p ? `<button class="btn-d sm plc-del" data-a="delPlace" data-k="${k}" type="button" aria-label="${esc(L('刪除 ', 'Remove ') + lab)}">${icon.x}</button>` : ''}</div>`;
+  const row = (k, lab, p) => `<button class="tool-r" type="button" data-a="${p ? 'edit' : 'set'}" data-k="${k}"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(p ? placeName(k, p) : lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>${icon.chev}</button>`;
   $('plc').innerHTML = row('home', L('屋企', 'Home'), places.home) + row('work', L('公司／學校', 'Work or School'), places.work)
     + (places.custom || []).map((c, i) => row('c' + i, c.label, c)).join('')
-    + `<button class="btn-d sm addp" data-a="add" type="button">${L('加地點', 'Add place')}</button>`;
+    + `<button class="lk addp" data-a="add" type="button">${L('加地點', 'Add place')}${icon.chev}</button>`;
 }
 // 出門預留：自動（按樓層／地區密度／繁忙時間）或者手動固定分鐘
 function doorRow(){
@@ -165,7 +163,7 @@ async function drawFavs(){
     seg.hidden = favs.size < 2;
     for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.v === favSort));
   }
-  if (!favs.size) { el.innerHTML = `<p class="hint">${L('喺首頁或者路線頁撳星星，常用路線就會喺度出現，隨時睇到幾時到站。', 'Tap the star on Today or a route page to pin it here.')}</p>`; return; }
+  if (!favs.size) { el.innerHTML = `<p class="hint">${L('喺首頁撳一條路線，再撳「加入常用」，就會喺度出現，隨時睇到幾時到站。', 'Tap a route on Today, then Pin, to keep it here.')}</p>`; return; }
   await loadFavEta();
   if (holding(drawFavs)) return;
   el.innerHTML = favRows();
@@ -259,17 +257,17 @@ export function editPlaces(){
 }
 function editPlace(k, fresh){
   const p = placeByKey(k); if (!p) return;
-  const def = placeName(k, {label: p.label});
+  const def = placeName(k, {label: p.label}), after = () => $('v-saved').hidden ? editPlaces() : closeSheet();     // 由邊度入嚟就返去邊度
   openSheet(`<h2 class="sh-title">${fresh ? L('幫呢個地點改個名', 'Name this place') : L('更改地點', 'Edit place')}</h2>
     <label class="fld" for="peName">${L('名（顯示喺首頁）', 'Name (shown on Home)')}<input class="txt" id="peName" type="text" maxlength="12" autocomplete="off" enterkeyhint="done" value="${esc(p.name || (def.length <= 12 ? def : ''))}" placeholder="${esc(k[0] === 'c' ? L('例如：阿媽屋企、健身室', 'e.g. Mum’s, Gym') : def)}"></label>
     <div class="pe-a"><span class="plc-t"><small>${L('地點', 'Place')}</small><b>${esc(p.label)}</b></span><button class="lk" type="button" id="peLoc">${L('改地點', 'Change')}${icon.chev}</button></div>
     <div class="sh-btns"><button class="btn-y big" type="button" id="peOk">${L('儲存', 'Save')}</button><button class="lk pe-del" type="button" id="peDel">${L('刪除呢個地點', 'Remove this place')}</button></div>`, card => {
     const inp = card.querySelector('#peName');
     const keep = () => { const v = inp.value.trim(), q = placeByKey(k); if (!q) return; if (v && v !== def) q.name = v; else delete q.name; savePlaces(); };
-    card.querySelector('#peOk').onclick = () => { keep(); editPlaces(); };
-    inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); keep(); editPlaces(); } };
+    card.querySelector('#peOk').onclick = () => { keep(); after(); };
+    inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); keep(); after(); } };
     card.querySelector('#peLoc').onclick = () => { keep(); pickPlace(L('改地點', 'Change place'), x => { setPlace(k, x); editPlace(k); }); };
-    card.querySelector('#peDel').onclick = () => removePlace(k, editPlaces);
+    card.querySelector('#peDel').onclick = () => removePlace(k, after);
   });
 }
 export function openFav(fid){
@@ -293,13 +291,9 @@ function onClick(e){
   else if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => setPlace(k, p));
   else if (a === 'edit') editPlace(k);
   else if (a === 'theme') { S.set.theme = b.dataset.v; saveSettings(); applyTheme(); drawSettings(); }
-  else if (a === 'delPlace') {
-    removePlace(k);
-  }
   else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), addPlace);
   else if (a === 'favSort') { favSort = b.dataset.v; store.set('favSort', favSort, true); drawFavs(); }
   else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); emit('fareType', b.dataset.v); drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
-  else if (a === 'go') { const p = get(k); if (p) planTo({...p}); }
   else if (a === 'lang') { if (S.set.lang === b.dataset.v) return; S.set.lang = b.dataset.v; saveSettings(); try { sessionStorage.setItem('hkgo:reopen', 'settings'); } catch {} location.reload(); }
   else if (a === 'walk') { S.set.walk = +b.dataset.v; saveSettings(); emit('places'); toast(L('已更新步速', 'Pace updated')); }
   else if (a === 'notif') { if ('Notification' in window) Notification.requestPermission().then(() => drawSettings()); else if (IOS_TAB) toast(L('iPhone 要喺 Safari 撳「分享」→「加至主畫面」，再由主畫面開先可以開通知', 'On iPhone: Safari Share → Add to Home Screen, then open from the Home Screen to enable alerts'), 5000); }

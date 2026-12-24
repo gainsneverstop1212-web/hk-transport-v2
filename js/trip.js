@@ -117,7 +117,7 @@ async function lockScreen(){
   waking = true;
   try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch {} finally { waking = false; }
 }
-// 螢幕常亮：等車、搭車先開；出門前仲有 10 分鐘以上唔開；低電量（<20%）自動唔開；用家可以喺倒數畫面關
+// 螢幕常亮：等車、搭車先開；出門前仲有 10 分鐘以上唔開；低電量（<20%）自動唔開；用家可以喺「設定」關
 function wakeFor(stage, rem){
   const want = shown && S.set.awake !== 'off' && !lowBatt && (stage === 'go' || stage === 'ride' || (stage === 'prep' && rem < 600000));
   wantWake = want;
@@ -340,7 +340,7 @@ function paint(force){
     lines.push(L(`${Y(leaveT)} 出門 · ${dTxt}行 ${wk} 分鐘${bufTxt}去 ${esc(stopName(l.board))}`, `Leave ${Y(leaveT)} · ${dTxt}walk ${wk} min${bufTxt} to ${esc(stopName(l.board))}`));
     lines.push(L(`趕 ${Y(cur.boardT)} 嗰班 ${esc(rname(l))}`, `Catch the ${Y(cur.boardT)} ${esc(rname(l))}`) + (cur.est ? `<small>${L('（估計，暫無實時資料）', ' (estimated)')}</small>` : cur.sched ? `<small>${L('（時間表班次）', ' (scheduled)')}</small>` : ''));
     if (trip.to) lines.push(L(`約 ${Y(c.arriveT)} 到 ${esc(trip.to.label)}`, `Arrive ~${Y(c.arriveT)} at ${esc(trip.to.label)}`));
-    btns = [['left', 'y', icon.door, L('我出咗門', 'I’ve left')], ['other', 'd', icon.list, L('揀第二班', 'Another bus')], ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
+    btns = [['left', 'y', icon.door, L('我出咗門', 'I’ve left')], ['other', 'd', icon.list, L('改搭其他車', 'Change trip')], ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
     say = rem > 0 ? L(`仲有 ${Math.ceil(rem / 60000)} 分鐘就要出門，${hhmm(leaveT)} 出門，搭 ${hhmm(cur.boardT)} 嗰班 ${rname(l)}`, `Leave in ${Math.ceil(rem / 60000)} minutes to catch the ${hhmm(cur.boardT)} ${rname(l)}`) : L('夠鐘出門', 'Time to leave');
     if (rem <= 120000 && rem > 0 && !trip.alerted.pre) { trip.alerted.pre = 1; save(); speak(L('仲有兩分鐘就要出門', 'Two minutes until you leave')); }
     if (rem <= 0 && !trip.alerted.leave) { trip.alerted.leave = 1; save(); notify(L('夠鐘出門！', 'Time to leave!'), L(`行去 ${stopName(l.board)} 搭 ${rname(l)}`, `Walk to ${stopName(l.board)} for the ${rname(l)}`)); speak(L(`夠鐘出門，去${stopName(l.board)}搭${rname(l)}`, `Time to leave for the ${rname(l)}`)); }
@@ -357,7 +357,7 @@ function paint(force){
     lines.push(L(`${esc(rname(l))} 往 ${esc(nm(S.DB.routeList[l.key].dest))} · ${Y(cur.boardT)} 到站`, `${esc(rname(l))} to ${esc(nm(S.DB.routeList[l.key].dest))} · due ${Y(cur.boardT)}`));
     if (trip.to) lines.push(L(`約 ${Y(c.arriveT)} 到 ${esc(trip.to.label)}`, `Arrive ~${Y(c.arriveT)} at ${esc(trip.to.label)}`));
     note = L('保持呢個畫面開住，先收到到站提示', 'Keep this screen open for alerts');
-    btns = [['board', 'y', icon.bus, L('我上咗車', 'I’m on board')], ['other', 'd', icon.list, L('揀第二班', 'Another bus')], ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
+    btns = [['board', 'y', icon.bus, L('我上咗車', 'I’m on board')], ['other', 'd', icon.list, L('改搭其他車', 'Change trip')], ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
     say = L(`${rname(l)} 仲有 ${Math.max(0, Math.round(rem / 60000))} 分鐘到`, `${rname(l)} arrives in ${Math.max(0, Math.round(rem / 60000))} minutes`);
   } else if (trip.stage === 'ride') {
     if (l.aseq == null) {
@@ -389,7 +389,7 @@ function paint(force){
         alert = L('快將到站，準備落車', 'Almost there. Get ready');
         if (!trip.alerted['p' + i]) { trip.alerted['p' + i] = 1; save(); chime(); notify(alert, L(`${stopName(l.alight)} 落車`, `Get off at ${stopName(l.alight)}`)); speak(L(`仲有兩個站就到${stopName(l.alight)}`, `Two stops to ${stopName(l.alight)}`)); }
       }
-      btns = [['alight', 'y', icon.door, L('我落咗車', 'I’ve got off')], ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
+      btns = [['alight', 'y', icon.door, L('我落咗車', 'I’ve got off')], ...(planBTargets() ? [['other', 'd', icon.list, L('改搭其他車', 'Change trip')]] : []), ['cancel', 'd', icon.x, L('取消', 'Cancel')]];
       say = L(`仲有大約 ${Math.max(0, Math.round(rem / 60000))} 分鐘，喺${stopName(l.alight)}落車`, `About ${Math.max(0, Math.round(rem / 60000))} minutes to ${stopName(l.alight)}`);
     }
   } else {
@@ -401,7 +401,7 @@ function paint(force){
   }
   // 有可靠位置而又未到：粒掣變淡，下面寫清楚點解
   const step = btns[0]?.[0], g = step === 'board' || step === 'alight' ? atStop(step) : null, locked = !!g && g.known && !g.ok;
-  if (locked) note = step === 'board' ? L(`去到${stopName(l.board)}附近，先可以撳「我上咗車」`, `Get near ${stopName(l.board)} before tapping “I’m on board”`) : L(`去到${stopName(l.alight)}附近，先可以撳「我落咗車」。喺第二個站落咗？用下面嘅 Plan B`, `Get near ${stopName(l.alight)} before tapping “I’ve got off”. Got off elsewhere? Use Plan B below`);
+  if (locked) note = step === 'board' ? L(`去到${stopName(l.board)}附近，先可以撳「我上咗車」`, `Get near ${stopName(l.board)} before tapping “I’m on board”`) : L(`去到${stopName(l.alight)}附近，先可以撳「我落咗車」。喺第二個站落咗？撳下面「改搭其他車」`, `Get near ${stopName(l.alight)} before tapping “I’ve got off”. Got off elsewhere? Tap Change trip below`);
   if (shiftMsg && now() < shiftUntil) lines.unshift(`<span class="shift">${esc(shiftMsg)}</span>`);
   if (trip.stage === 'prep' || trip.stage === 'go') { const w = wxLine(); if (w) lines.push(w.replace(/^<p /, '<span ').replace(/<\/p>$/, '</span>')); }
   lastSay = say;
@@ -422,8 +422,8 @@ function paint(force){
   const pbHot = !!(bestB && ((shiftMsg && now() < shiftUntil) || bSave >= 3));
   const pbKey = !pbTargets ? '0' : bestB ? bestB.legs.map(x => x.key).join('+') + '@' + Math.round(bestB.arriveT / 60000) + ':' + (pbHot ? 1 : 0) : (planBBusy ? 'busy' : 'idle');
   const pbTxt = bestB
-    ? L(`走咗車／塞車？Plan B：${bestB.legs.map(rname).join(' → ')}（約 ${hhmm(bestB.arriveT)} 到${bSave >= 2 ? `，快 ${bSave} 分鐘` : ''}）`, `Missed / traffic? Plan B: ${bestB.legs.map(rname).join(' → ')} (~${hhmm(bestB.arriveT)}${bSave >= 2 ? `, ${bSave}m faster` : ''})`)
-    : L('走咗車／塞車？一鍵搵 Plan B 替代路線', 'Missed bus / traffic? Switch to Plan B');
+    ? L(`${bSave >= 3 ? '有快啲嘅路線' : '塞車？可以轉搭'}：${bestB.legs.map(rname).join(' → ')}（約 ${hhmm(bestB.arriveT)} 到${bSave >= 2 ? `，快 ${bSave} 分鐘` : ''}）`, `${bSave >= 3 ? 'Faster route' : 'Delayed? Try'}: ${bestB.legs.map(rname).join(' → ')} (~${hhmm(bestB.arriveT)}${bSave >= 2 ? `, ${bSave}m faster` : ''})`)
+    : '';
   // 啱啱喺港鐵落車：問一次邊段車廂最近出口，記低俾下次用（唔答都冇影響）
   const k0 = trip.stage === 'done' ? trip.legs.length - 1 : trip.stage === 'go' ? i - 1 : -1, sq = k0 >= 0 && now() - (trip.offAt?.[k0] || 0) < 12 * 60000 ? spotOf(trip.legs, k0, trip.to) : null, sEx = sq && !sq.v ? legExit(trip.legs, k0, trip.to) : null;
   const ask = sq && !sq.v ? `<section class="card spot"><h2>${sEx ? L(`車廂邊段最近 ${esc(sEx.ref)} 出口？`, `Which part of the train was closest to Exit ${esc(sEx.ref)}?`) : L('車廂邊段轉車最近？', 'Which part of the train was closest for the change?')}</h2><p class="hint">${L('撳一下記低，下次提你企邊。', 'Tap once and we’ll remind you next time.')}</p><div class="seg">${SPOTS().map(([v, n]) => `<button type="button" data-a="spot" data-k="${esc(sq.k)}" data-v="${v}">${n}</button>`).join('')}</div></section>` : '';
@@ -435,15 +435,15 @@ function paint(force){
     lastSig = sig;
     const main = btns.find(b => b[1] === 'y'), rest = btns.filter(b => b[1] !== 'y'), awake = S.set.awake !== 'off';
     const more = [
-      pbTargets && ['planb', icon.swap, esc(pbTxt), pbHot],
-      (trip.stage === 'prep' || trip.stage === 'go') && l.co === 'mtr' && l.aseq != null && !spotTxt(trip.legs, i, trip.to) && ['fast', icon.rail, L('企邊個車廂最近出口？去港鐵 app 睇', 'Which car is nearest the exit? See the MTR app')],
+      // 平時收埋喺「改搭其他車」；真係有快啲嘅路線或者塞車先獨立出嚟
+      pbHot && ['planb', icon.swap, esc(pbTxt), pbHot],
+      trip.stage === 'go' && l.co === 'mtr' && l.aseq != null && !spotTxt(trip.legs, i, trip.to) && ['fast', icon.rail, L('企邊個車廂最近出口？去港鐵 app 睇', 'Which car is nearest the exit? See the MTR app')],
       trip.stage === 'prep' && ['buf', icon.walk, L(`額外預留 ${trip.buf || 0} 分鐘（天橋、紅綠燈），撳一下改`, `Extra ${trip.buf || 0} min for footbridges and lights. Tap to change`)],
       trip.stage !== 'done' && trip.to && ['share', icon.share, L('分享行程俾屋企人或者朋友', 'Share my trip')],
       trip.stage !== 'done' && ['cal', icon.bell, IOS ? L('加入行事曆提醒，鎖機都會響', 'Add calendar alarms that work when locked') : L('加入行事曆提醒', 'Add calendar alarms')]].filter(Boolean);
     const old = box.querySelector('.trip-big')?.dataset.t, y = box.scrollTop;
     box.innerHTML = `<div class="trip-in">
     <header class="trip-h"><button class="lk" data-a="min" type="button">${icon.back}${L('返回', 'Back')}</button>
-      <button class="round" data-a="awake" type="button" aria-pressed="${awake}" aria-label="${awake ? L('螢幕常亮：開（撳一下關）', 'Keep awake: on') : L('螢幕常亮：關（撳一下開）', 'Keep awake: off')}">${awake ? icon.sun : icon.moon}</button>
       <button class="round" data-a="say" type="button" aria-label="${L('讀出', 'Read aloud')}">${icon.speak}</button></header>
       ${alert ? `<div class="trip-alert" role="alert">${esc(alert)}</div>` : ''}
       <h1 class="trip-lbl">${label}</h1>
@@ -509,7 +509,6 @@ document.addEventListener('click', e => {
   if (['left', 'board', 'alight', 'cancel', 'finish'].includes(a)) { if (Date.now() - tapAt < 800) return; tapAt = Date.now(); }
   if (a === 'min') { if (layer) back(); else pill(); }
   else if (a === 'say') speak(lastSay);
-  else if (a === 'awake') { S.set.awake = S.set.awake === 'off' ? 'auto' : 'off'; saveSettings(); toast(S.set.awake === 'off' ? L('已關閉螢幕常亮', 'Keep-awake off') : L('已開啟螢幕常亮', 'Keep-awake on')); paint(true); }
   else if (a === 'cal') calendar();
   else if (a === 'share') { const c = chain(); shareTrip(trip, c, c.legs[0] ? c.legs[0].boardT - walkOf(0) * 60000 : null); }
   else if (a === 'buf') { trip.buf = BUFS[(BUFS.indexOf(trip.buf || 0) + 1) % BUFS.length]; store.set('tripBuf', trip.buf); trip.est = []; save(); paint(true); }
@@ -518,7 +517,7 @@ document.addEventListener('click', e => {
   else if (a === 'left') { logTrip(trip); trip.stage = 'go'; trip.leftAt = trip.left0 = now(); trip.p0 = lastPos(FIX_MAX); trip.pick[0] = chain().legs[0].boardT; logStart(trip, chain().arriveT); pushJob('trip', null); save(); watchGps(); paint(); }
   else if (a === 'board' || a === 'alight') tryStep(a);
   else if (a === 'other') other();
-  else if (a === 'planb') openPlanB();
+  else if (a === 'planb') other();
 });
 
 const legSig = o => (o?.legs || []).map(x => x.key + '@' + x.board + '>' + x.alight).join('|');
@@ -555,65 +554,38 @@ async function loadPlanB(force){
     if (trip && shown) paint();
   }
 }
-function openPlanB(){
-  const tg = planBTargets();
-  if (!tg) { toast(L('未搵到起終點位置，試下「揀第二班」', 'Location unavailable. Try Another bus')); return; }
-  const curArr = chain().arriveT || now();
-  const render = card => {
-    const box = card.querySelector('#planBList'); if (!box) return;
-    if (!planBList.length) {
-      box.innerHTML = planBBusy
-        ? `<p class="loading">${L('搵緊最快替代路線…', 'Finding fastest Plan B routes…')}</p>`
-        : `<p class="hint">${L('暫時搵唔到其他替代路線，可以睇下下一班幾時到', 'No other alternative routes right now. Check the next bus')}</p>`;
-      return;
-    }
-    box.innerHTML = planBList.map((o, k) => {
-      const df = Math.round((o.arriveT - curArr) / 60000);
-      const dTag = df <= -2 ? ` · <b class="go">${L(`快 ${-df} 分鐘`, `${-df} min faster`)}</b>`
-        : df >= 2 ? ` · ${L(`遲 ${df} 分鐘`, `${df} min later`)}`
-        : ` · ${L('時間相若', 'similar ETA')}`;
-      return `<button class="pick" type="button" data-k="${k}"><span class="pk-t">${hhmm(o.arriveT)}</span><span class="pk-m"><span class="legs">${legChips(o)}</span><small>${L(`${hhmm(o.leaveT)} 出門`, `leave ${hhmm(o.leaveT)}`)}${dTag}</small></span></button>`;
-    }).join('');
-  };
-  openSheet(`<h2 class="sh-title">${L('走咗車／塞車？Plan B 替代路線', 'Missed bus / traffic? Plan B')}</h2>
-    <p class="hint">${L(`由「${esc(tg.from.label || L('而家位置', 'Current location'))}」去「${esc(tg.to.label || L('目的地', 'Destination'))}」· 一撳即轉新行程倒數`, `From ${esc(tg.from.label || 'current location')} to ${esc(tg.to.label || 'destination')} · tap to switch`)}</p>
-    <div class="picks" id="planBList"></div>`, card => {
-    render(card);
-    if (!planBList.length || now() - planBAt > 25000) loadPlanB(true).then(() => render(card));
-    card.querySelector('#planBList').onclick = e => {
-      const b = e.target.closest('[data-k]'); if (!b) return;
-      const o = planBList[+b.dataset.k]; if (!o) return;
-      const altsKeep = trip?.alts || {from: tg.from, to: tg.to};
-      closeSheet(() => {
-        startTrip({...toTrip(o, tg.from, tg.to), alts: altsKeep}, true);
-        toast(L('已切換到 Plan B', 'Switched to Plan B'));
-      });
-    };
-  });
-}
-
+// 改搭其他車：上面係同一條線嘅第二班，下面係其他路線（計緊就先出上面）
 function other(){
-  const c = chain(), i = trip.li, l = trip.legs[i], list = (lists[i]?.list || []).filter(e => mins(e.t) >= 0);
+  const c = chain(), i = trip.li, l = trip.legs[i], riding = trip.stage === 'ride', list = riding ? [] : (lists[i]?.list || []).filter(e => mins(e.t) >= 0), tg = planBTargets(), curArr = c.arriveT || now();
   const w = trip.stage === 'prep' ? walkOf(0) : 0;
   // 趕唔切嘅最多留一班做參考；而家揀緊嗰班標明
   const isCur = e => Math.abs(e.t - (c.legs[i]?.boardT || 0)) < 30000, tooLate = e => mins(e.t) < w && !isCur(e);
-  const gone = list.filter(tooLate).length, more = list.some(e => !tooLate(e) && !isCur(e));
-  const rows = list.slice(Math.max(0, gone - 1), Math.max(0, gone - 1) + 5).map(e => {
+  const gone = list.filter(tooLate).length;
+  const rows = list.slice(Math.max(0, gone - 1), Math.max(0, gone - 1) + 4).map(e => {
     const late = tooLate(e), on = isCur(e);
     return `<button class="pick${late ? ' late' : ''}" type="button" data-t="${e.t}" ${late ? 'disabled' : ''}>
       <span class="pk-t">${hhmm(e.t)}</span><span class="pk-m"><b>${esc(rname(l))}</b><small>${late ? L('趕唔切', 'Too soon') : (on ? L('而家揀緊 · ', 'Selected · ') : '') + (trip.stage === 'prep' ? L(`${hhmm(e.t - w * 60000)} 出門`, `leave ${hhmm(e.t - w * 60000)}`) : L(`${mins(e.t)} 分鐘後到`, `in ${mins(e.t)} min`))}${e.sched ? ' · ' + L('時間表', 'scheduled') : ''}</small></span></button>`;
   }).join('');
-  openSheet(`<h2 class="sh-title">${L('揀第二班', 'Pick another departure')}</h2>
-    <div class="picks">${rows || `<p class="hint">${L('暫時冇其他班次資料', 'No other departures available')}</p>`}</div>${rows && !more ? `<p class="hint">${L('再之後嘅班次暫時未有資料，可以睇其他路線方案。', 'Later departures aren’t published yet. Try another route option.')}</p>` : ''}
-    ${trip.alts && trip.stage === 'prep' ? `<button class="btn-d big" id="altPlans" type="button">${icon.list}<span>${L('睇其他路線方案', 'Other route options')}</span></button><div id="altList"></div>` : ''}`, card => {
-    card.querySelector('.picks').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; trip.pick[i] = +b.dataset.t; save(); closeSheet(); paint(); };
-    card.querySelector('#altPlans')?.addEventListener('click', async ev => {
-      ev.currentTarget.disabled = true;
-      const box = card.querySelector('#altList'); box.innerHTML = `<p class="loading">${L('計緊…', 'Planning…')}</p>`;
-      const opts = await planTrip(trip.alts.from, trip.alts.to, 5);
-      box.innerHTML = opts.filter(o => o.legs.length).map((o, k) => `<button class="pick" type="button" data-k="${k}"><span class="pk-t">${hhmm(o.arriveT)}</span><span class="pk-m"><span class="legs">${legChips(o)}</span><small>${L(`${hhmm(o.leaveT)} 出門`, `leave ${hhmm(o.leaveT)}`)}</small></span></button>`).join('');
-      box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const o = opts[+b.dataset.k]; closeSheet(() => startTrip({...toTrip(o, trip.alts.from, trip.alts.to), alts: trip.alts}, true)); };
-    });
+  const alt = card => {
+    const box = card.querySelector('#planBList'); if (!box) return;
+    box.innerHTML = planBList.length ? planBList.map((o, k) => {
+      const df = Math.round((o.arriveT - curArr) / 60000);
+      const dTag = df <= -2 ? ` · <b class="go">${L(`快 ${-df} 分鐘`, `${-df} min faster`)}</b>` : df >= 2 ? ` · ${L(`遲 ${df} 分鐘`, `${df} min later`)}` : ` · ${L('時間相若', 'similar ETA')}`;
+      return `<button class="pick" type="button" data-k="${k}"><span class="pk-t">${hhmm(o.arriveT)}</span><span class="pk-m"><span class="legs">${legChips(o)}</span><small>${L(`${hhmm(o.leaveT)} 出門`, `leave ${hhmm(o.leaveT)}`)}${dTag}</small></span></button>`;
+    }).join('') : planBBusy ? `<p class="loading">${L('搵緊其他路線…', 'Finding other routes…')}</p>` : `<p class="hint">${L('暫時搵唔到其他路線', 'No other routes right now')}</p>`;
+  };
+  openSheet(`<h2 class="sh-title">${L('改搭其他車', 'Change trip')}</h2>
+    ${riding ? '' : `<h3 class="sh-sub">${L('同一條線 · 開車時間', 'Same route · departure time')}</h3><div class="picks" id="nextList">${rows || `<p class="hint">${L('暫時冇其他班次資料', 'No other departures available')}</p>`}</div>`}
+    ${tg ? `<h3 class="sh-sub">${L(`其他路線去${esc(tg.to.label || '目的地')} · 到達時間`, `Other routes to ${esc(tg.to.label || 'your destination')} · arrival time`)}</h3><div class="picks" id="planBList"></div>` : ''}`, card => {
+    card.querySelector('#nextList')?.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b || !trip) return; trip.pick[i] = +b.dataset.t; save(); closeSheet(); paint(); });
+    if (!tg) return;
+    if (!planBList.length || now() - planBAt > 25000) loadPlanB(true).then(() => alt(card));
+    alt(card);
+    card.querySelector('#planBList').onclick = e => {
+      const b = e.target.closest('[data-k]'), o = b && planBList[+b.dataset.k]; if (!o) return;
+      const altsKeep = trip?.alts || {from: tg.from, to: tg.to};
+      closeSheet(() => { startTrip({...toTrip(o, tg.from, tg.to), alts: altsKeep}, true); toast(L('已轉咗路線', 'Route changed')); });
+    };
   });
 }
 
