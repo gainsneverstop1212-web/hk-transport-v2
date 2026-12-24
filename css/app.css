@@ -1,4 +1,4 @@
-/* 港住走 v49
+/* 港住走 v50
    一開就有答案：最大嗰個數係「幾時出門」。其他嘢退後。
    面：靠光暗分層，唔靠框線。黃色只留俾翻牌數字、主掣同地圖路線。
    字：Barlow Condensed 只用喺數字，中文用手機本身嘅字體（唔使下載）。
@@ -133,6 +133,10 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 .results.on{display:block}
 .results button{display:flex;width:100%;align-items:center;gap:12px;min-height:54px;padding:8px 12px;border-radius:16px;text-align:left}
 .results button:hover,.results button:focus-visible{background:var(--well)}
+.rs{display:flex;align-items:center}
+.rs>button[data-i]{flex:1}
+.results .rs-b{flex:none;width:auto;gap:4px;padding:8px 10px;font-size:14px;color:var(--mut)}
+.results .rs-back{gap:8px;position:sticky;top:-8px;background:var(--sf);z-index:1}
 .results .nm{flex:1;font-weight:500;line-height:1.35}
 .results .nm small{display:block;color:var(--mut);font-size:13px;font-weight:400}
 .results .k{width:24px;height:24px;display:grid;place-items:center;flex:none;color:var(--mut)}
@@ -163,8 +167,10 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 .rt.ln::before{content:"";width:6px;height:26px;border-radius:3px;background:var(--c);margin-right:7px;flex:none}
 
 /* ---------- 首頁：幾時出門 ---------- */
-#home{display:grid;gap:20px;padding-top:12px}
-#home:empty{display:none}
+#today{display:grid;gap:20px;padding-top:12px}
+#home:empty,#hMore:empty{display:none}
+#hMore{display:grid;gap:20px}
+#hFav .sec-h{margin:0 0 8px}
 .card{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:22px 24px}
 .smart .seg{margin-bottom:20px}
 .sm-to{margin:0;color:var(--mut);font-size:16px}
@@ -273,13 +279,15 @@ details.compact>summary::-webkit-details-marker{display:none}
 .eta .big .u{font:400 13px/1 var(--sans);color:var(--mut);margin-left:3px}
 .eta .big.far{font-size:26px}
 .eta .big.now{font:600 18px/1.3 var(--sans)}
-.eta .big.sched{color:var(--mut)}
+.eta .big.sched,.eta .big.gone{color:var(--mut)}
+.eta .big.gone{opacity:.6}
+.miss{font:500 20px/1 var(--num);color:var(--mut);opacity:.75;margin-right:8px;text-decoration-thickness:1.5px}
 .eta small{display:block;font-size:12px;color:var(--mut);margin-top:3px}
-.eta .none{display:block;max-width:92px;white-space:normal}
+.eta .none{display:block;max-width:92px;white-space:normal;text-wrap:balance}
 .star{width:44px;height:44px;margin-right:-4px;display:grid;place-items:center;color:var(--mut);opacity:.55;border-radius:50%}
 .star[aria-pressed=true]{color:var(--ink);opacity:1}
 details.more{border-top:1px solid var(--hl)}
-details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;font-size:14px;color:var(--mut);min-height:48px}
+details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);min-height:48px}
 details.more>summary::-webkit-details-marker{display:none}
 .skel{height:56px;margin:0 10px 8px 0;border-radius:16px;background:linear-gradient(90deg,var(--well) 0,var(--sf) 40%,var(--well) 80%);background-size:300% 100%;animation:sh 1.6s infinite linear;opacity:.6}
 @keyframes sh{to{background-position:-300% 0}}
@@ -306,7 +314,7 @@ body .leaflet-container .leaflet-tooltip::before{display:none}
 .setpop .leaflet-popup-content{margin:0}
 .setpop .leaflet-popup-tip{display:none}
 .setpop .leaflet-popup-content .btn-y{color:#17140a}
-body.mapmode #foot,body.mapmode #home,body.mapmode .loc-sub{display:none}
+body.mapmode #foot,body.mapmode #today,body.mapmode .loc-sub{display:none}
 body.mapmode .where{padding-top:4px}
 
 /* ---------- 路線搜尋 ---------- */
@@ -384,6 +392,13 @@ body.mapmode .where{padding-top:4px}
 .xb::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c,#d3a809)}
 
 /* ---------- 路線詳情 ---------- */
+.card.nx{margin-bottom:16px;padding:18px 22px 10px}
+.nx-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.nx-h h2{margin:0;font-size:19px;line-height:1.4}
+.nx-h p,.nx-s{margin:2px 0 0;font-size:14px;color:var(--mut)}
+.nx .st-etas span:first-child b{font-size:44px;font-weight:700}
+.nx .st-etas{align-items:end}
+.nx .links{margin-top:6px}
 .page{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;transform:translateX(24px);opacity:0;transition:transform .34s var(--ease),opacity .2s;padding-bottom:130px}
 .page.on{transform:none;opacity:1}
 .pg-h{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding:calc(12px + var(--st)) var(--gut) 12px;max-width:1360px;margin:0 auto}
@@ -452,6 +467,17 @@ body.mapmode .where{padding-top:4px}
 .tb-t small{color:var(--mut);font-size:13px}
 
 /* ---------- 規劃 ---------- */
+.pf-sum{display:none;width:100%;align-items:center;gap:16px;text-align:left;min-height:64px;padding:12px 20px;margin-top:8px;border-radius:24px;background:var(--well)}
+.pf-sum span{flex:1}
+.pf-sum b{display:block;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.pf-sum i{font-style:normal;color:var(--mut)}
+.pf-sum small{display:block;font-size:14px;color:var(--mut)}
+.pf-sum em{font-style:normal;font-weight:500;color:var(--mut);flex:none}
+@media(max-width:999px){
+  .folded .pf-sum{display:flex}
+  .folded .od,.folded .pctl,.folded .p-opts,.folded .vh{display:none}
+  .folded+#pRes .lbl.pad{padding-top:14px}
+}
 .od{position:relative;display:grid;gap:8px;padding-right:56px;margin-top:8px}
 .od-f{display:flex;align-items:center;gap:12px}
 .od-f .search{flex:1}
@@ -474,6 +500,7 @@ body.mapmode .where{padding-top:4px}
 .opt-m{flex:1;display:grid;gap:6px}
 .opt-m small{font-size:14px;color:var(--mut)}
 .opt-m small b.go{color:var(--ink)}
+.facts{display:flex;flex-wrap:wrap;gap:2px 12px}.facts>span{white-space:nowrap}
 .legs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .lc{display:inline-flex;align-items:center;gap:3px}
 .lc .rt{font-size:23px}.lc .rt.s4,.lc .rt.s5{font-size:20px}.lc .rt.ln{font-size:15px}.lc .rt.ln.lr{font-size:21px}
@@ -481,6 +508,7 @@ body.mapmode .where{padding-top:4px}
 .lc.walk{font-size:14px;color:var(--mut)}
 .lc.door b{font-weight:400;margin-right:3px}
 .lc-sep{color:var(--mut)}
+.lc.nb .lc-sep{margin-right:5px}
 .lc-alt{font-size:14px;color:var(--mut)}
 .opt-x{padding:4px 22px 22px}
 .steps{list-style:none;margin:0 0 18px;padding:0}
@@ -555,7 +583,14 @@ body.mapmode .where{padding-top:4px}
 .line .now .dot::before{background:var(--y);box-shadow:0 0 0 3px #1b1b1a,0 0 0 5px var(--y)}
 .line small{display:block;font-size:14px;color:var(--mut)}
 .trip-pill{position:fixed;left:var(--gut);right:var(--gut);top:calc(68px + var(--st));height:52px;z-index:55;display:flex;align-items:center;justify-content:center;gap:12px;background:#1b1b1a;color:#fff;border-radius:99px;padding:0 20px;box-shadow:0 8px 20px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.1)}
+/* 首頁已經有行程卡，唔使再疊個細窗 */
+body.on-near.haspill:not(.paged):not(.mapmode) .trip-pill{display:none}
 body.haspill .sign{padding-bottom:60px}
+body.on-near.haspill:not(.paged):not(.mapmode) .sign{padding-bottom:0}
+.run h2{margin:6px 0 10px}
+.run .flaps{--fs:clamp(74px,23vw,116px)}
+.run .trip-lines{margin:16px 0 18px}
+.run .trip-alert{margin:8px 0}
 body.haspill .page{border-top:calc(64px + var(--st)) solid var(--bg)}
 body.haspill .pg-h{padding-top:8px}
 body.haspill.paged .trip-pill{top:calc(6px + var(--st))}
@@ -598,10 +633,17 @@ body.haspill.paged .trip-pill{top:calc(6px + var(--st))}
 .sr-e b.n{font-size:20px;color:var(--mut)}
 .sr-e small{font-size:13px;color:var(--mut)}
 
+/* 手機鍵盤彈出：面板同鍵盤之間唔好穿底，騰多啲位俾搜尋結果 */
+@media(max-width:999px){.sheet-card{box-shadow:0 240px 0 0 var(--sf)}}
+html.kb .sheet-card{max-height:calc(var(--vvh,100vh) - 12px);padding-bottom:16px}
+html.kb .sheet-card .kb-hide{display:none}
+
 /* ---------- 我的 ---------- */
-.plc,.setl,#favl{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:8px 24px}
-#favl{padding:8px 10px 8px 24px}
-#favl>.hint{padding-right:14px}
+.plc,.setl,.favs{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:8px 24px}
+.favs{padding:8px 10px 8px 24px}
+.favs>.hint{padding-right:14px}
+.row.ns{grid-template-columns:64px minmax(0,1fr) auto;padding-right:14px}
+#setGo{margin-top:20px}
 .plc-r{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--hl)}
 .plc-i{width:28px;flex:none;color:var(--mut);display:grid}
 .plc-t{flex:1;line-height:1.4}
@@ -703,6 +745,8 @@ input.mt-n{flex:1 1 90px;min-width:0;height:44px;border:0;background:none;color:
 
 .toast{position:fixed;left:50%;bottom:calc(96px + var(--sb));transform:translate(-50%,12px);z-index:95;background:var(--ink);color:var(--bg);border-radius:24px;padding:12px 22px;font-size:15px;opacity:0;pointer-events:none;transition:.3s var(--ease);width:max-content;max-width:calc(100vw - 40px);text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
+.toast.act{display:flex;align-items:center;gap:14px;pointer-events:auto;padding:6px 10px 6px 22px}
+.toast button{min-height:40px;padding:0 12px;font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:4px}
 body:has(#sheet:not([hidden])) .toast{bottom:auto;top:calc(16px + var(--st,env(safe-area-inset-top,0px)))}
 .foot{color:var(--mut);font-size:12px;line-height:1.6;padding-top:28px;padding-bottom:16px}
 #v-route:not([hidden])~.foot{display:none}
@@ -738,7 +782,7 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
 @media(max-height:640px) and (max-width:779px){
   .sign .wrap{min-height:58px}
   .trip-pill{top:calc(58px + var(--st))}
-  #home{padding-top:4px;gap:14px}
+  #today{padding-top:4px;gap:14px}
   .smart .seg{margin-bottom:12px}
   .smart .seg button{height:36px}
   .smart .flaps{--fs:84px}
@@ -792,3 +836,8 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
   #v-route:not(.picking).kp-hide .route-shell{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+
+.nb{white-space:nowrap}
+
+.nx-go{margin:12px 0 0;font-size:15px;color:var(--mut)}
+.nx-go b{color:var(--ink)}

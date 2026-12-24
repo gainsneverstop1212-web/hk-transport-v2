@@ -18,7 +18,20 @@ document.addEventListener('pointerup', () => { clearTimeout(holdT); holdT = setT
 document.addEventListener('pointercancel', release, true);
 document.addEventListener('click', release, true);
 
+// 連撳兩下：第一下已經轉咗畫面，第二下會撳中啱啱喺同一位置出現嘅另一粒掣 → 唔算
+// 同一粒掣（鍵盤、加減）照樣可以快撳
+let tap0 = null;
+const tapSig = el => { const b = el?.closest?.('button,a,summary,[role=button],input,select,li,label'); return b ? b.tagName + '#' + b.id + JSON.stringify(b.dataset) : ''; };
+document.addEventListener('click', e => {
+  if (!e.isTrusted || !e.detail) return;
+  const n = {x: e.clientX, y: e.clientY, t: e.timeStamp, s: tapSig(e.target)}, o = tap0; tap0 = n;
+  if (o && n.t - o.t > 40 && n.t - o.t < 400 && Math.hypot(n.x - o.x, n.y - o.y) < 24 && n.s !== o.s && n.s) { e.preventDefault(); e.stopImmediatePropagation(); tap0 = o; }
+}, true);
+
 /* ---------- 位置 ---------- */
+let leaving = false;
+window.addEventListener('pagehide', () => { leaving = true; });
+window.addEventListener('pageshow', () => { leaving = false; });
 let watchId = null, roughT = null, retryT = null, guardT = null, lastFix = 0, gpsWant = false;
 export function setHere(p){
   S.here = p;
@@ -89,7 +102,14 @@ export function startGps(force = false, auto = false){
     watchId = navigator.geolocation.watchPosition(onPos, onErr, GPS_OPTS);
   };
   const onErr = err => {
-    if (err.code === 1) { store.set('gpsDenied', true); store.del('gpsUsed'); stopGps(true); if (!auto) emit('gps', 'denied'); return; }   // 拒絕咗就唔好下次開 app 再自動問
+    if (err.code === 1) {
+      // 熄緊分頁或者轉咗去第二個 app 嗰刻，瀏覽器都會報「拒絕」：唔好當真
+      if (leaving || document.hidden) return;
+      const deny = () => { store.set('gpsDenied', true); store.del('gpsUsed'); stopGps(true); if (!auto) emit('gps', 'denied'); };   // 拒絕咗就唔好下次開 app 再自動問
+      if (!navigator.permissions?.query) { deny(); return; }
+      navigator.permissions.query({name: 'geolocation'}).then(p => { if (leaving) return; if (p.state === 'granted') { clearTimeout(retryT); retryT = setTimeout(() => { if (gpsWant) restart(); }, 3000); } else deny(); }, deny);
+      return;
+    }
     if (S.here?.mode !== 'gps') emit('gps', 'busy');
     clearTimeout(retryT);
     retryT = setTimeout(() => { if (gpsWant && Date.now() - lastFix > 15000) restart(); }, 3000);
@@ -225,7 +245,7 @@ export function go(tab){
   store.set('tab', tab);
   emit('tab', tab);
   const y = curTab === tab ? 0 : (scrollPos[tab] || 0);
-  curTab = tab;
+  curTab = tab; document.body.classList.toggle('on-near', tab === 'near');
   requestAnimationFrame(() => window.scrollTo(0, y));
 }
 
@@ -298,12 +318,12 @@ function timed(url, opt = {}, ms = 6000){
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   return fetch(url, {...opt, signal: ctl.signal}).finally(() => clearTimeout(t));
 }
-async function alsSearch(q){
+async function alsSearch(q, n = 24){
   // 地址庫只會用 Accept-Language 嘅語言回覆：手機設定咗英文就只得英文地址，中文搜尋會全部對唔上
   // 所以一律按 app 嘅語言要求（中文版要中文地址），唔跟手機語言
   // 地址庫會快取 15 分鐘但唔分語言：網址加埋語言（&hl=），唔會攞返之前用英文快取咗嘅結果
   const hl = S.set.lang === 'en' ? 'en' : 'zh';
-  const r = await timed('https://www.als.gov.hk/lookup?q=' + encodeURIComponent(q) + '&n=10&hl=' + hl, {headers: {Accept: 'application/json', 'Accept-Language': hl === 'en' ? 'en' : 'zh-HK'}}, 10000);
+  const r = await timed('https://www.als.gov.hk/lookup?q=' + encodeURIComponent(q) + '&n=' + n + '&hl=' + hl, {headers: {Accept: 'application/json', 'Accept-Language': hl === 'en' ? 'en' : 'zh-HK'}}, 10000);
   if (!r.ok) throw new Error(String(r.status));
   const j = await r.json(), out = [];
   for (const s of j.SuggestedAddress || []) {
@@ -326,7 +346,7 @@ async function alsSearch(q){
     const zhName = zh || en, enName = en || zh;
     if (!g.Latitude || !zhName) continue;
     // langOnly：地址庫只回覆咗另一種語言（瀏覽器唔准改語言時）→ 按地址庫自己嘅排名，唔用名對字
-    out.push({kind: 'place', src: 'als', rank: out.length, langOnly: !zh || !en, name: {zh: zhName, en: enName}, sub: {zh: sub || subEn, en: subEn || sub}, lat: +g.Latitude, lng: +g.Longitude, no: st.BuildingNoFrom || se.BuildingNoFrom, noTo: st.BuildingNoTo || se.BuildingNoTo});
+    out.push({kind: 'place', src: 'als', rank: out.length, langOnly: !zh || !en, name: {zh: zhName, en: enName}, sub: {zh: sub || subEn, en: subEn || sub}, lat: +g.Latitude, lng: +g.Longitude, blk: !!(bld || bldEn), bld: norm(bld) + '|' + norm(bldEn), est: c.ChiEstate?.EstateName || e.EngEstate?.EstateName ? {zh: c.ChiEstate?.EstateName || '', en: e.EngEstate?.EstateName || ''} : null, dist: {zh: c.ChiDistrict?.DcDistrict || '', en: e.EngDistrict?.DcDistrict || ''}, no: st.BuildingNoFrom || se.BuildingNoFrom, noTo: st.BuildingNoTo || se.BuildingNoTo});
   }
   return out;
 }
@@ -348,10 +368,12 @@ async function osmSearch(q){
 }
 // 吻合程度：0 完全一樣、1 開頭一樣、2 包含成句、3 每個字詞都喺名或者地址度、4 部分吻合、9 唔吻合
 // 名同地址都比較：打街道門牌（例如「觀塘道388號」）時，地址完全吻合嘅大廈（渣打中心）要排先
+const ADDR = /\d|號|街|道|路|里|徑|\broad\b|street|avenue/i;
 function matchScore(x, q){
   const byName = nameScore(x, q);
+  // 冇打門牌或者街名，但淨係地址啱（例如「海洋公園」對中「海洋公園道」嘅警察學院）：排到最後
   const a = norm(x.sub?.zh) + '|' + norm(x.sub?.en), nq = norm(q);
-  const bySub = a && nq.length >= 3 && (a.startsWith(nq) || a.includes(nq)) ? 1 : 9;
+  const bySub = a && nq.length >= 3 && (a.startsWith(nq) || a.includes(nq)) ? (ADDR.test(q) ? 1 : 6) : 9;
   return Math.min(byName, bySub);
 }
 function nameScore(x, q){
@@ -368,13 +390,29 @@ function nameScore(x, q){
 }
 // 村屋地址：大家慣咗講「一區」，政府地址庫用「第一區」
 const normAddr = q => q.replace(/([村圍])([一二三四五六七八九十]+區)/g, (m, a, b) => a + '第' + b);
+// 同一個屋苑有好多座：合併做一個，座數撳入去先揀。打咗座數／期數就照原樣列
+function mergeEstates(q, osm, als){
+  if (/\d|座|期|樓|block|tower|phase/i.test(q)) return [...osm, ...als];
+  const by = new Map(), rest = [];
+  // 打嘅係入面某座大廈名（例如「黃埔廣場」）就唔合併
+  for (const x of als) { const own = x.est && x.bld?.includes(norm(q)) && !(norm(x.est.zh) + '|' + norm(x.est.en)).includes(norm(q)), k = x.est && x.blk && !own ? norm(x.est.zh || x.est.en) : ''; if (!k) { rest.push(x); continue; } if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const out = [];
+  for (const [k, list] of by) {
+    if (list.length < 2) { rest.push(...list); continue; }
+    const mid = {lat: list.reduce((a, x) => a + x.lat, 0) / list.length, lng: list.reduce((a, x) => a + x.lng, 0) / list.length};
+    const c = list.reduce((a, b) => dist(mid, b) < dist(mid, a) ? b : a), est = c.est;
+    out.push({kind: 'place', src: 'als', rank: Math.min(...list.map(y => y.rank)), langOnly: c.langOnly, name: {zh: est.zh || est.en, en: est.en || est.zh}, sub: {zh: ['屋苑', c.dist?.zh].filter(Boolean).join(' · '), en: ['Estate', c.dist?.en].filter(Boolean).join(' · ')}, lat: c.lat, lng: c.lng, blocks: list, estKey: k});
+  }
+  const same = o => out.find(e => (norm(o.name.zh) === e.estKey || norm(o.name.en) === norm(e.name.en)) && dist(o, e) < 1000);
+  return [...out, ...osm.filter(o => !same(o)), ...rest.filter(o => !same(o))];
+}
 // 合併、排次序（每個來源返嚟就可以即刻用，唔使等齊兩個）
 function rankPlaces(q, osm, als){
-  const addrLike = /\d|號|街|道|路|里|徑/.test(q);
-  const raw = [...osm, ...als].map(x => {
+  const addrLike = ADDR.test(q);
+  const raw = mergeEstates(q, osm, als).map(x => {
     let ms = matchScore(x, q) + (x.road ? 1.5 : 0) + (x.src === (addrLike ? 'osm' : 'als') ? 0.3 : 0);
     const crossLang = x.langOnly && /[^\x00-\x7f]/.test(q) !== /[^\x00-\x7f]/.test(x.name.zh);
-    if (crossLang) ms = Math.min(ms, 3 + x.rank * 0.2);       // 中文搜尋得英文結果（或者相反）：信地址庫排名
+    if (crossLang) ms = Math.min(ms, x.blocks && x.rank === 0 ? 0.3 : 3 + x.rank * 0.2);       // 中文搜尋得英文結果（或者相反）：信地址庫排名
     return {...x, ms};
   });
   // 有門牌號碼：號碼完全一樣排先，號碼唔同嘅標明「最接近」
@@ -388,7 +426,8 @@ function rankPlaces(q, osm, als){
       if (hit) x.ms -= 2; else if (x.whole) x.ms += 1; else if (x.src === 'als') x.near = true;
     }
   }
-  const ranked = raw.filter(x => x.ms < 9).sort((x, y) => x.ms - y.ms || (S.here ? dist(S.here, x) - dist(S.here, y) : 0));
+  const good = raw.filter(x => x.ms <= 3).length >= 2;             // 已經有啱嘅：淨係地址沾邊嗰啲唔使列
+  const ranked = raw.filter(x => x.ms < (good ? 6 : 9)).sort((x, y) => x.ms - y.ms || !!y.blocks - !!x.blocks || (S.here ? dist(S.here, x) - dist(S.here, y) : 0));
   const out = [];
   for (const x of ranked) if (!out.some(y => norm(y.name.zh) === norm(x.name.zh) && dist(x, y) < 400)) out.push(x);   // 醫院、體育園呢類大地方，兩個來源嘅點可以相距幾百米
   for (const x of out) if (x.near) x.sub = {zh: '最接近嘅地址 · ' + (x.sub?.zh || ''), en: 'Closest address · ' + (x.sub?.en || '')};
@@ -417,7 +456,7 @@ export async function searchPlaces(q, onPart){
 }
 // 鍵盤彈出時嘅可見範圍：俾彈出面板、建議清單跟住縮細，唔會俾鍵盤遮住
 if (window.visualViewport) {
-  const vvSet = () => { const v = window.visualViewport, st = document.documentElement.style; st.setProperty('--vvh', v.height + 'px'); st.setProperty('--vvt', v.offsetTop + 'px'); };
+  const vvSet = () => { const v = window.visualViewport, st = document.documentElement.style; document.documentElement.classList.toggle('kb', v.height < innerHeight * .75 && v.scale < 1.1); st.setProperty('--vvh', v.height + 'px'); st.setProperty('--vvt', v.offsetTop + 'px'); };
   visualViewport.addEventListener('resize', vvSet); visualViewport.addEventListener('scroll', vvSet); vvSet();
 }
 // 一個全域監聽：撳出面就收埋所有建議清單（同時觸發需要還原輸入框嘅清單）
@@ -433,9 +472,9 @@ export function attachPicker(input, box, onPick, opt = {}){
     const extra = [];
     if (opt.here && S.here) extra.push({kind: 'here', name: S.here.mode === 'manual' ? {zh: `目前地點：${S.here.label}`, en: `Current: ${S.here.label}`} : {zh: '你嘅位置（GPS）', en: 'Your location (GPS)'}, lat: S.here.lat, lng: S.here.lng});
     if (opt.saved) {
-      if (places.home) extra.push({kind: 'saved', name: {zh: '屋企', en: 'Home'}, ...places.home});
-      if (places.work) extra.push({kind: 'saved', name: {zh: '學校／公司', en: 'School / Work'}, ...places.work});
-      for (const c of places.custom || []) extra.push({kind: 'saved', name: {zh: c.label, en: c.label}, ...c});
+      if (places.home) extra.push({kind: 'saved', ic: icon.home, name: {zh: '屋企', en: 'Home'}, ...places.home});
+      if (places.work) extra.push({kind: 'saved', ic: icon.work, name: {zh: '公司／學校', en: 'Work or School'}, ...places.work});
+      for (const c of places.custom || []) extra.push({kind: 'saved', ic: icon.place, name: {zh: c.label, en: c.label}, ...c});
     }
     const q = input.value.trim();
     const savedHit = q ? extra.filter(x => x.kind === 'saved' && nm(x.name).toLowerCase().includes(q.toLowerCase())) : extra;
@@ -453,10 +492,10 @@ export function attachPicker(input, box, onPick, opt = {}){
       box.innerHTML = q ? `<div class="empty"><b>${L(`搵唔到「${esc(q)}」`, `No results for “${esc(q)}”`)}</b><small>${placesFailed ? L('連唔到地點搜尋，請檢查網絡再試。', 'Place search is unreachable. Check your connection.') : L('試下：大廈或屋苑名、街道同門牌（例如「彌敦道 700號」）、商場或者港鐵站名。', 'Try a building or estate name, a street and number, a mall or an MTR station.')}</small></div>${statLine}` : '';
       box.classList.toggle('on', !!q); return;
     }
-    box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-i="${i}">
-      <span class="k k-${x.kind}">${x.kind === 'place' ? icon.pin : x.kind === 'here' ? icon.gps : x.kind === 'saved' ? icon.star(true) : x.kind === 'alias' ? (x.station ? icon.rail : icon.landmark) : icon.bus}</span>
+    box.innerHTML = list.map((x, i) => `<div class="rs"><button type="button" role="option" data-i="${i}">
+      <span class="k k-${x.kind}">${x.kind === 'place' ? icon.pin : x.kind === 'here' ? icon.gps : x.kind === 'saved' ? x.ic : x.kind === 'alias' ? (x.station ? icon.rail : icon.landmark) : icon.bus}</span>
       <span class="nm">${esc(nm(x.name))}${x.sub ? `<small>${esc(nm(x.sub))}</small>` : ''}</span>
-      ${x.cos ? [...x.cos].slice(0, 2).map(coTag).join(' ') : ''}</button>`).join('') + (loading ? `<div class="empty">${L('搵緊地方…', 'Searching places…')}</div>` : statLine);
+      ${x.cos ? [...x.cos].slice(0, 2).map(coTag).join(' ') : ''}</button>${x.blocks ? `<button class="rs-b" type="button" data-blk="${i}">${L('揀座數', 'Blocks')}${icon.chev}</button>` : ''}</div>`).join('') + (loading ? `<div class="empty">${L('搵緊地方…', 'Searching places…')}</div>` : statLine);
     box.classList.add('on');
   };
   // 中文輸入法（倉頡、速成、拼音、手寫）揀緊字時唔好搜尋半成品，揀完先搜
@@ -501,7 +540,7 @@ export function attachPicker(input, box, onPick, opt = {}){
   // 打咗字但冇揀建議就離開：還原返而家用緊嘅地點名，免得畫面顯示 A、實際計緊 B
   // 手機喺建議清單向下碌會令 input 失焦：如果手指仲喺建議清單入面（inBox），唔好收起或者清空
   if (opt.current) input.addEventListener('blur', () => setTimeout(() => {
-    if (picked || inBox || document.activeElement === input || box.contains(document.activeElement)) return;
+    if (picked || inBox || box.querySelector('[data-blkback]') || document.activeElement === input || box.contains(document.activeElement)) return;
     restoreIfTyped();
   }, 300));
   input.addEventListener('keydown', e => {
@@ -513,7 +552,24 @@ export function attachPicker(input, box, onPick, opt = {}){
     if (loadingPlaces) { pickWhenReady = true; return; }
     box.querySelector('button[data-i]')?.click();
   });
+  // 揀座數：先用手頭上嘅，再攞齊成個屋苑
+  async function openBlocks(x){
+    const my = ++seq; clearTimeout(tq); loadingPlaces = false; pickWhenReady = false;
+    const put = (bl, more) => {
+      list = bl.sort((a, b) => nm(a.name).localeCompare(nm(b.name), S.set.lang === 'en' ? 'en' : 'zh-HK', {numeric: true}));
+      box.innerHTML = `<button class="rs-back" type="button" data-blkback>${icon.back}<b>${esc(nm(x.name))}</b></button>` + list.map((y, i) => `<button type="button" role="option" data-i="${i}"><span class="k">${icon.pin}</span><span class="nm">${esc(nm(y.name))}${y.sub ? `<small>${esc(nm(y.sub))}</small>` : ''}</span></button>`).join('') + (more ? `<div class="empty">${L('攞緊全部座數…', 'Loading all blocks…')}</div>` : '');
+    };
+    put([...x.blocks], true); box.scrollTop = 0; box.classList.add('on');
+    let all = [];
+    try { all = (await alsSearch(x.name.zh || x.name.en, 120)).filter(y => y.blk && y.est && norm(y.est.zh || y.est.en) === x.estKey); } catch {}
+    if (my !== seq || !box.querySelector('[data-blkback]')) return;
+    const seen = new Set(), uniq = [...all, ...x.blocks].filter(y => { const k = norm(y.name.zh) + norm(y.name.en); return !seen.has(k) && seen.add(k); });
+    const y0 = box.scrollTop; put(uniq, false); box.scrollTop = y0;
+  }
   box.addEventListener('click', e => {
+    if (e.target.closest('[data-blkback]')) { e.stopPropagation(); run(); return; }
+    const bk = e.target.closest('[data-blk]');
+    if (bk) { e.stopPropagation(); const x = list[+bk.dataset.blk]; if (x?.blocks) openBlocks(x); return; }
     const b = e.target.closest('button[data-i]'); if (!b) return;
     const x = list[+b.dataset.i];
     picked = true;

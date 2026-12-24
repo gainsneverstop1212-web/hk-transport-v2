@@ -1,5 +1,5 @@
 // 港住走 · 地圖（Leaflet + 地政總署底圖）
-import {S} from './core.js';
+import {S, stopLoc, dist} from './core.js';
 
 let loading = null;
 export function mapLib(){
@@ -42,3 +42,23 @@ export async function makeMap(el, center, zoom = 17, opt = {}){
 }
 export const pin = (html, cls = '', size = 28) => window.L.divIcon({className: 'pin ' + cls, html, iconSize: [size, size], iconAnchor: [size / 2, size / 2]});
 export const youIcon = () => window.L.divIcon({className: 'you', html: '<span></span>', iconSize: [18, 18], iconAnchor: [9, 9]});
+
+// 真實行車路徑（hkbus 整理嘅政府資料）→ {pts, at}：at[i] 係第 i 個站喺路徑上面嘅位置；攞唔到或者對唔上就 null
+export async function roadPath(r, co){
+  if (!r.gtfsId || !['kmb', 'ctb', 'nlb', 'gmb', 'lrtfeeder'].includes(co)) return null;
+  const dir = String(r.bound[co] || '').slice(-1) === 'I' ? 'I' : 'O';
+  try {
+    const d = await fetch(`https://hkbus.github.io/route-waypoints/${r.gtfsId}-${dir}.json`).then(x => x.ok ? x.json() : null);
+    const g = d?.features?.[0]?.geometry; if (!g) return null;
+    const pts = (g.type === 'MultiLineString' ? g.coordinates.flat() : g.coordinates).map(([lng, lat]) => ({lat, lng}));
+    // 每個站對返路徑上面最近嗰點，一定要順住去；有站離條線太遠就唔用（方向或者班次唔啱）
+    let from = 0; const at = [];
+    for (const id of r.stops[co]) {
+      const p = stopLoc(id); let b = -1, bd = 160;
+      for (let k = from; k < pts.length; k++) { const q = dist(p, pts[k]); if (q < bd) { bd = q; b = k; } else if (b >= 0 && q > bd + 400) break; }
+      if (b < 0) return null;
+      at.push(b); from = b;
+    }
+    return {pts, at};
+  } catch { return null; }
+}

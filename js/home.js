@@ -1,27 +1,59 @@
 // 港住走 · 首頁：最大嗰個數就係「幾時出門」
 import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel, lastDepAt, money, toast, icon} from './core.js';
 import {openMeet, meetSoon} from './meet.js';
-import {on, holding, go, places} from './ui.js';
+import {on, holding, go, places, favs} from './ui.js';
 import {planTrip, toTrip, planTo} from './plan.js';
-import {pickPlace, setPlace} from './saved.js';
-import {startTrip} from './trip.js';
+import {pickPlace, setPlace, loadFavEta, favRows, openFav} from './saved.js';
+import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
 import {badLines, legLine, lineText} from './alerts.js';
 import {wxLine} from './wx.js';
 import {rainAt} from './rain.js';
 
-let smart = null, smartAt = 0, busy = false, again = false, manual = null, sig = '', flapT = '', rain = null;
+let smart = null, smartAt = 0, busy = false, again = false, manual = null, sig = '', sigM = '', sigP = '', flapT = '', rain = null;
 
 export function initHome(){
-  $('home').addEventListener('click', onClick);
+  $('today').addEventListener('click', onClick);
+  $('today').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-fid]')) { e.preventDefault(); onClick(e); } });
+  on('triptick', () => { if (!$('v-near').hidden && !document.hidden) paintRun(); });
+  on('tripstart', () => draw()); on('tripend', () => { sig = ''; flapT = ''; draw(); });
+  on('favs', () => pins()); on('here', () => pins());
   const redo = () => { smartAt = 0; draw(); };
   on('places', redo); on('wx', redo); on('alerts', redo); on('fareType', redo); on('net', () => draw());
   on('here', () => { if (!smart?.gps) redo(); else draw(); });      // 郁咗好遠或者轉咗地點，draw 會自己重計
   on('alt', () => altRoute());
-  on('tab', t => { if (t === 'near') draw(); });
-  setInterval(() => { if (!$('v-near').hidden && !document.hidden) draw(); }, 5000);
+  on('tab', t => { if (t === 'near') { draw(); pins(); } });
+  setInterval(() => { if (!$('v-near').hidden && !document.hidden) { draw(); pins(); } }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('v-near').hidden) draw(); });
-  draw();
+  draw(); pins();
+}
+
+/* ---------- 常用路線：出門答案下面即刻見到，最近嘅 3 條 ---------- */
+const PINS = 3;
+async function pins(){
+  const el = $('hFav'); if (!el || $('v-near').hidden) return;
+  el.hidden = !favs.size;
+  if (!favs.size) { el.innerHTML = sigP = ''; return; }
+  const put = () => {
+    if (holding(pins)) return;
+    const h = `<div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2>${favs.size > PINS ? `<button class="lk" type="button" data-h="favs">${L(`全部 ${favs.size} 條`, `All ${favs.size}`)}${icon.chev}</button>` : ''}</div><div class="favs">${favRows(PINS)}</div>`;
+    if (h !== sigP) { sigP = h; el.innerHTML = h; }
+  };
+  put(); await loadFavEta(); put();
+}
+/* ---------- 行程進行緊：首頁直接顯示佢 ---------- */
+function paintRun(){
+  const c = tripCard(), el = $('home'); if (!c || !el) return false;
+  const num = /^[\d:]+$/.test(c.big), key = 'run|' + [c.label, c.alert, c.lines.join('|').replace(/<b class="dyn-m">\d+<\/b>/g, ''), num, isOff()].join('§');
+  if (sig !== key) {
+    if (holding(paintRun)) return true;
+    sig = key; sigM = ''; $('hMore').innerHTML = '';
+    el.innerHTML = `<section class="smart run">${isOff() ? `<p class="wx wx-amber" role="status"><span>${L('而家冇網絡，班次未必準。', 'You’re offline. Times may be wrong.')}</span></p>` : ''}<p class="sm-to">${L('行程進行緊', 'Trip in progress')}</p>${c.alert ? `<p class="trip-alert" role="alert">${esc(c.alert)}</p>` : ''}<h2>${esc(c.label)}</h2><div class="${num ? 'flaps' : 'trip-word'}" id="hRun" aria-hidden="true"></div>
+      <div class="trip-lines">${c.lines.map(x => `<p>${x}</p>`).join('')}</div><button class="btn-y big" type="button" data-h="run">${L('打開倒數', 'Open countdown')}</button><div class="links"><button class="lk" type="button" data-h="end">${L('結束行程', 'End trip')}</button><button class="lk" type="button" data-h="near">${L('附近車站', 'Nearby stops')}${icon.down}</button></div></section>`;
+  }
+  const f = $('hRun'); if (num) setFlaps(f, c.big); else if (f.textContent !== c.big) f.textContent = c.big;
+  flapT = '';
+  return true;
 }
 
 /* ---------- 去邊 ---------- */
@@ -45,6 +77,7 @@ function target(){
 const movedFrom = from => !!(S.here && from && (dist(from, S.here) > 150 || (S.here.label || '') !== (from.label || '')));
 const optSig = o => o.legs.map(l => l.key + '@' + l.board).join('|');
 async function draw(){
+  if (paintRun()) return;
   const t = target();
   if (!t) { smart = null; paint(null); return; }
   if (!S.here && !t.from) { smart = null; paint(t); return; }
@@ -60,9 +93,8 @@ async function draw(){
       try {
         // 未定位但係學識咗嘅通勤：用平時嘅起點計（通常係屋企）
         const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label, kind: S.here.kind || null, noDoor: !!S.here.noDoor} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
-        const all = await planTrip(from, t, 6).catch(() => []);
         // 路線出事：揀一個唔經受影響路線嘅方案排頭
-        const bad = badLines(), hit = x => x.legs.map(legLine).filter(k => bad.has(k));
+        const bad = badLines(), all = await planTrip(from, t, 6, {loose: bad.size > 0}).catch(() => []), hit = x => x.legs.map(legLine).filter(k => bad.has(k));
         const rides = all.filter(x => x.legs.length), ok = rides.find(x => !hit(x).length), best = rides[0];
         const lead = all[0] && !all[0].legs.length ? all[0] : ok || best;
         const opts = [lead, ...all.filter(x => x !== lead)].filter(Boolean).slice(0, 3);
@@ -96,7 +128,7 @@ function bar(o){
     const tm = o.times[i];
     if (i) { const g = Math.round((tm.boardT - o.times[i - 1].alightT) / 60000); add(g, L(`轉 ${g}`, `${g}`)); }
     const m = Math.max(1, Math.round((tm.alightT - tm.boardT) / 60000));
-    add(m, o.legs.length > 1 ? esc(routeLabel(S.DB.routeList[l.key])) : `<b>${esc(L(routeLabel(S.DB.routeList[l.key]), l.co === 'mtr' ? S.DB.routeList[l.key].route : routeLabel(S.DB.routeList[l.key])))}</b><i>${L(`${m} 分`, `${m} min`)}</i>`, true);
+    add(m, o.legs.length > 1 ? esc(routeLabel(S.DB.routeList[l.key])) : `<b>${esc(L(routeLabel(S.DB.routeList[l.key]), l.co === 'mtr' ? S.DB.routeList[l.key].route : routeLabel(S.DB.routeList[l.key])))}</b><i>${/\w$/.test(routeLabel(S.DB.routeList[l.key])) ? '· ' : ''}${L(`${m} 分`, `${m} min`)}</i>`, true);
   });
   const end = Math.round((o.arriveT - o.times[o.times.length - 1].alightT) / 60000);
   add(end, L(`行 ${end}`, `Walk ${end}`));
@@ -132,8 +164,8 @@ function infoCard(t){
 }
 const isOff = () => !navigator.onLine || !S.online;
 function paint(t, loading){
-  const el = $('home'); if (!el) return;
-  let h = '', big = '';
+  const el = $('home'); if (!el || tripCard()) return;
+  let h = '', big = '', m = '';
   if (!t) {
     // 未設定地點，或者已經喺屋企／公司附近
     h = allPlaces().length ? `<section class="smart">${targetSeg(null)}<h2>${L('你已經到咗', 'You’re there')}</h2><p class="sm-to">${L('想去第二度，喺上面揀或者用「規劃」。', 'Pick another place above, or use Plan.')}</p></section>`
@@ -157,13 +189,14 @@ function paint(t, loading){
       h = `<section class="smart">${head}${h1}<p class="lead">${L(`趕 <b>${hhmm(tm.boardT)}</b> 嘅 ${esc(routeLabel(S.DB.routeList[l0.key]))}`, `Catch the <b>${hhmm(tm.boardT)}</b> ${esc(routeLabel(S.DB.routeList[l0.key]))}`)}${tm.live ? '' : L('，時間係估計', ', estimated')}</p><p class="facts1">${facts(o)}</p>${bar(o)}
         <button class="btn-y big" type="button" data-h="go">${L('開始出門倒數', 'Start countdown')}</button><div class="links">${lk('more', L('其他方案', 'More options'))}<button class="lk" type="button" data-h="near">${L('附近車站', 'Nearby stops')}${icon.down}</button></div></section>`;
       // 上面已經係揀咗嗰個，下面淨係列其他
-      if (smart.opts.length > 1) h += `<section class="card opts" aria-label="${L('其他方案', 'Other options')}">${smart.opts.map((x, i) => {
+      if (smart.opts.length > 1) m += `<section class="card opts" aria-label="${L('其他方案', 'Other options')}">${smart.opts.map((x, i) => {
         if (i === smart.i) return '';
         const w = mins(x.leaveT);
         return `<button type="button" data-h="opt" data-i="${i}"><b>${esc(names(x))}</b><span class="t">${hhmm(x.arriveT)} <i>${L('到', 'arr')}</i></span><small>${w <= 0 ? L('而家出門', 'Leave now') : L(`${w} 分鐘後出門`, `Leave in ${w} min`)} · ${facts(x)}</small></button>`; }).join('')}</section>`;
     }
   }
-  if (t) h += infoCard(t);
+  if (t) m += infoCard(t);
+  if (m !== sigM && !holding(draw)) { sigM = m; $('hMore').innerHTML = m; }
   if (h !== sig) {
     if (holding(draw)) return;
     sig = h; const y = el.querySelector('.seg')?.scrollLeft; el.innerHTML = h;
@@ -176,8 +209,12 @@ function paint(t, loading){
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const walkUrl = (a, b) => IOS ? `https://maps.apple.com/?saddr=${a.lat},${a.lng}&daddr=${b.lat},${b.lng}&dirflg=w` : `https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=walking`;
 function onClick(e){
-  const b = e.target.closest('[data-h]'); if (!b) return;
+  const b = e.target.closest('[data-h],[data-fid]'); if (!b) return;
   const a = b.dataset.h;
+  if (b.dataset.fid) { openFav(b.dataset.fid); return; }
+  if (a === 'run') { openTrip(); return; }
+  if (a === 'end') { cancelTrip(); return; }       // 忘記咗完結嘅行程唔會霸住首頁；撳錯可以還原
+  if (a === 'favs') { go('saved'); return; }
   if (a === 'to') { manual = b.dataset.k; smartAt = 0; flapT = ''; draw(); }
   else if (a === 'set') pickPlace(b.dataset.k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => setPlace(b.dataset.k, p));
   else if (a === 'opt' && smart) { smart.i = +b.dataset.i; smart.picked = optSig(smart.opts[smart.i]); paint(target()); }

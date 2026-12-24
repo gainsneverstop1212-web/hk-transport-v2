@@ -1,5 +1,5 @@
 // 港住走 · 出門倒數模式（由出門、等車、搭車到落車提示）
-import {S, $, esc, store, L, nm, hhmm, mins, now, setFlaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait, railNext, mtrTip,
+import {S, $, esc, store, L, nm, hhmm, mins, now, setFlaps, tilesFor, routeLabel, routeTiles, lineTiles, lineName, stopName, stopLoc, dist, rideMin, avgWait, guessDep, railNext, mtrTip,
   speak, notify, toast, icon, saveSettings} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {holding, openSheet, closeSheet, addLayer, back, on, emit, gpsOn} from './ui.js';
@@ -24,12 +24,44 @@ export function initTrip(){
   // 返嚟 app：即刻重新計，錯過咗嘅提示會即時補發（paint 會檢查邊個提示未響過）
   document.addEventListener('visibilitychange', () => { if (!document.hidden && trip) { wake = null; load(); paint(true); } });
 }
-export function startTrip(t){
+export const tripOn = () => !!trip && trip.stage !== 'done';
+// 首頁顯示進行緊嘅行程
+let card = null;
+export const tripCard = () => tripOn() ? card : null;
+export const openTrip = () => { if (trip && !shown) { tapAt = Date.now(); open(); } };
+let tapAt = 0;                                      // 啱啱開咗或者轉咗畫面：同一個位置嘅第二下撳唔算
+const sameTrip = (a, b) => legSig(a) === legSig(b);
+// swap：由倒數入面轉方案（Plan B、其他路線），唔使再問
+export function startTrip(t, swap){
   if (!t.legs?.length) return;
+  if (!swap && tripOn()) {
+    if (trip.stage === 'prep' && sameTrip(trip, t)) { trip.pick[0] = t.b0 || trip.pick[0]; save(); tapAt = Date.now(); if (!shown) open(); paint(true); return; }
+    askReplace(t); return;
+  }
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
   LN()?.requestPermissions?.().catch?.(() => {});
-  trip = {...t, stage: 'prep', li: 0, pick: t.legs.map((_, i) => i ? null : t.b0 || null), boardedAt: [], leftAt: null, startedAt: now(), alerted: {}, buf: store.get('tripBuf', 0), wxF: S.wx?.factor || 1};
-  save(); emit('tripstart'); start(true);
+  trip = {...t, stage: 'prep', li: 0, pick: t.legs.map((_, i) => i ? null : t.b0 || null), est: [t.e0 || null], boardedAt: [], leftAt: null, startedAt: now(), alerted: {}, buf: store.get('tripBuf', 0), wxF: S.wx?.factor || 1};
+  save(); emit('tripstart'); tapAt = Date.now(); start(true);
+}
+// 已經有行程進行緊：唔可以靜靜雞換走
+function askReplace(t){
+  const now0 = trip.legs[trip.li], nm0 = L(`搭 ${rname(now0)}`, rname(now0)) + (trip.to?.label ? L(`去${trip.to.label}`, ` to ${trip.to.label}`) : '');
+  openSheet(`<h2 class="sh-title">${L('你仲有行程進行緊', 'You have a trip in progress')}</h2><p class="hint">${esc(nm0)}</p>
+    <div class="sh-btns"><button class="btn-y big" id="tkKeep" type="button">${L('繼續原本行程', 'Keep current trip')}</button><button class="btn-d big" id="tkNew" type="button">${L('改做新行程', 'Start the new one')}</button></div>`, c => {
+    c.querySelector('#tkKeep').onclick = () => closeSheet(() => { tapAt = Date.now(); if (trip && !shown) open(); });
+    c.querySelector('#tkNew').onclick = () => closeSheet(() => startTrip(t, true));
+  });
+}
+export function cancelTrip(){
+  if (!trip) return;
+  const old = trip, logged = old.stage === 'go' && !old.li;
+  stop();
+  toast(L('已取消行程', 'Trip cancelled'), 7000, [L('還原', 'Undo'), () => {
+    if (trip) return;
+    trip = old; save(); emit('tripstart'); tapAt = Date.now(); start(true);
+    if (trip.stage !== 'prep') watchGps();
+    if (logged) logStart(trip, chain().arriveT);
+  }]);
 }
 const save = () => store.set('trip', trip);
 // 班次時間有變（實時到站提早或者延誤 2 分鐘以上）：提示用家，出門時間已經跟住改
@@ -66,7 +98,7 @@ function stop(){
   pushJob('trip', null);
   release(); cancelNative(); trip = null; store.del('trip');
   $('trip').hidden = true; $('trip').innerHTML = ''; showPill(false); shown = false;
-  document.body.classList.remove('tripping');
+  document.body.classList.remove('tripping'); emit('tripend');
 }
 // 倒數畫面加入返回鍵記錄：Android 撳返回會收細倒數，唔會關咗後面嘅頁或者離開 app
 function open(){ if (!layer) { layer = true; addLayer(() => { layer = false; pill(); }); } lastSig = ''; shown = true; $('trip').hidden = false; showPill(false); document.body.classList.add('tripping'); paint(true); }
@@ -161,7 +193,7 @@ function chain(){
     else {
       trip.est = trip.est || [];
       const prev = trip.est[i];
-      boardT = prev && prev >= earliest - 30000 ? prev : ((l.co === 'mtr' || l.co === 'lightRail') && railNext(lists[i]?.list, earliest)) || earliest + avgWait(r, l.co) * 60000;
+      boardT = prev && prev >= earliest - 30000 ? prev : ((l.co === 'mtr' || l.co === 'lightRail') && railNext(lists[i]?.list, earliest)) || guessDep(r, l.co, l.bseq, earliest, lists[i]) || earliest + avgWait(r, l.co, earliest) * 60000;
       if (prev !== boardT) { trip.est[i] = boardT; save(); }
     }
     out.push({boardT, alightT: boardT + ride, live: !!e && !e.sched, sched: !!e?.sched, est: !e, list});
@@ -277,6 +309,8 @@ function paint(force){
   lastSay = say;
   wakeFor(trip.stage, trip.stage === 'prep' ? cur.boardT - walkOf(0) * 60000 - T0 : 0);
   if (shown && IOS && (trip.stage === 'go' || trip.stage === 'ride') && !note) note = L('保持呢個畫面開住，先收到提示', 'Keep this screen open for alerts');
+  card = {stage: trip.stage, label: label.replace(/<[^>]+>/g, ''), big, alert, lines: lines.filter(Boolean).slice(0, 2)};
+  emit('triptick', card);
   const pl = $('tripPill');
   if (!shown) {
     if (!pl.hidden) pl.innerHTML = `${/^[\d:]+$/.test(big) ? `<span class="tp-t">${big}</span>` : ''}<span class="tp-l">${esc(label.replace(/<[^>]+>/g, ''))}<small>${esc(rname(l))}</small></span>`;
@@ -367,13 +401,14 @@ document.addEventListener('click', e => {
   if (pl && trip) { open(); return; }
   const b = e.target.closest('#trip [data-a]'); if (!b || !trip) return;
   const a = b.dataset.a;
+  if (['left', 'board', 'alight', 'cancel', 'finish'].includes(a)) { if (Date.now() - tapAt < 800) return; tapAt = Date.now(); }
   if (a === 'min') { if (layer) back(); else pill(); }
   else if (a === 'say') speak(lastSay);
   else if (a === 'awake') { S.set.awake = S.set.awake === 'off' ? 'auto' : 'off'; saveSettings(); toast(S.set.awake === 'off' ? L('已關閉螢幕常亮', 'Keep-awake off') : L('已開啟螢幕常亮', 'Keep-awake on')); paint(true); }
   else if (a === 'cal') calendar();
   else if (a === 'share') { const c = chain(); shareTrip(trip, c, c.legs[0] ? c.legs[0].boardT - walkOf(0) * 60000 : null); }
   else if (a === 'buf') { trip.buf = BUFS[(BUFS.indexOf(trip.buf || 0) + 1) % BUFS.length]; store.set('tripBuf', trip.buf); trip.est = []; save(); paint(true); }
-  else if (a === 'cancel') { stop(); toast(L('已取消', 'Cancelled')); }
+  else if (a === 'cancel') cancelTrip();
   else if (a === 'finish') stop();
   else if (a === 'left') { logTrip(trip); trip.stage = 'go'; trip.leftAt = trip.left0 = now(); trip.pick[0] = chain().legs[0].boardT; logStart(trip, chain().arriveT); pushJob('trip', null); save(); watchGps(); paint(); }
   else if (a === 'board') { trip.stage = 'ride'; trip.boardedAt[trip.li] = now(); save(); watchGps(); paint(); }
@@ -408,7 +443,7 @@ async function loadPlanB(force){
   planBBusy = true;
   try {
     const curSig = legSig(trip);
-    const opts = await planTrip(tg.from, tg.to, 8, {sort: 'fast'});
+    const opts = await planTrip(tg.from, tg.to, 8, {sort: 'fast', loose: true});
     // 走咗車／塞車先會撳 Plan B：第一程仲係搭返同一條線（好多時就係啱啱走咗嗰架車）唔算替代路線
     const rno = k => (S.DB.routeList[k]?.route || k || '').replace('*', '');
     const curRoute = rno(trip.legs[trip.li]?.key);
@@ -450,7 +485,7 @@ function openPlanB(){
       const o = planBList[+b.dataset.k]; if (!o) return;
       const altsKeep = trip?.alts || {from: tg.from, to: tg.to};
       closeSheet(() => {
-        startTrip({...toTrip(o, tg.from, tg.to), alts: altsKeep});
+        startTrip({...toTrip(o, tg.from, tg.to), alts: altsKeep}, true);
         toast(L('已切換到 Plan B', 'Switched to Plan B'));
       });
     };
@@ -477,7 +512,7 @@ function other(){
       const box = card.querySelector('#altList'); box.innerHTML = `<p class="loading">${L('計緊…', 'Planning…')}</p>`;
       const opts = await planTrip(trip.alts.from, trip.alts.to, 5);
       box.innerHTML = opts.filter(o => o.legs.length).map((o, k) => `<button class="pick" type="button" data-k="${k}"><span class="pk-t">${hhmm(o.arriveT)}</span><span class="pk-m"><span class="legs">${legChips(o)}</span><small>${L(`${hhmm(o.leaveT)} 出門`, `leave ${hhmm(o.leaveT)}`)}</small></span></button>`).join('');
-      box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const o = opts[+b.dataset.k]; closeSheet(() => startTrip({...toTrip(o, trip.alts.from, trip.alts.to), alts: trip.alts})); };
+      box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const o = opts[+b.dataset.k]; closeSheet(() => startTrip({...toTrip(o, trip.alts.from, trip.alts.to), alts: trip.alts}, true)); };
     });
   });
 }

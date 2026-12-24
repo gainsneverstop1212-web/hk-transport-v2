@@ -5,7 +5,7 @@ import {initHome} from './home.js';
 import {initNearby} from './nearby.js';
 import {initRoute} from './route.js';
 import {initPlan} from './plan.js';
-import {initSaved} from './saved.js';
+import {initSaved, openSettings} from './saved.js';
 import {initNews} from './news.js';
 import {initTrip} from './trip.js';
 import {initWx} from './wx.js';
@@ -38,7 +38,8 @@ function shell(){
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
   $('langBtn').onclick = () => { S.set.lang = S.set.lang === 'en' ? 'zh' : 'en'; saveSettings(); location.reload(); };
   $('newsBtn').setAttribute('aria-label', L('交通消息', 'Traffic news'));
-  $('newsBtn').onclick = () => isTab('news') ? goBack() : go('news');
+  let newsT = 0;                                      // 連撳兩下唔好開咗又即刻閂
+  $('newsBtn').onclick = () => { if (Date.now() - newsT < 500) return; newsT = Date.now(); isTab('news') ? goBack() : go('news'); };
 }
 let lastHm = '';
 function tick(){
@@ -83,13 +84,17 @@ async function boot(){
   go(dueCommute() || tab0 === 'news' ? 'near' : tab0);      // 通勤時間一開就見到倒數
   safe('meet', initMeet);
   // 自動開啟長期實時定位（唔使撳「定位」掣；如果未授權而瀏覽器要求先有手勢，首次輕觸畫面都會自動啟動）
-  const wantAuto = wantGps && !store.get('gpsDenied', false);
+  let wantAuto = wantGps && !store.get('gpsDenied', false);
   const autoGps = () => { if (wantAuto) startGps(false, true); };
-  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'denied') { store.set('gpsDenied', true); return; } if (wantAuto) startGps(false, true); }).catch(autoGps);
+  if (navigator.permissions?.query) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'denied') { store.set('gpsDenied', true); return; }
+    // 之前誤記做「拒絕咗」但其實有權限（舊版熄分頁時會咁）：開返自動定位
+    if (p.state === 'granted' && store.get('gpsDenied', false)) { store.del('gpsDenied'); wantAuto = S.here?.mode !== 'manual'; }
+    if (wantAuto) startGps(false, true); }).catch(autoGps);
   else autoGps();
   window.addEventListener('pointerdown', () => {
     if (store.get('gpsWant', true) && !store.get('gpsDenied', false) && !gpsOn() && S.here?.mode !== 'manual') startGps(false, true);
   }, {once: true, passive: true});
+  try { if (sessionStorage.getItem('hkgo:reopen') === 'settings') { sessionStorage.removeItem('hkgo:reopen'); openSettings(); } } catch {}   // 喺設定改語言：載入完返返去設定
   window.addEventListener('online', () => { S.online = true; emit('net'); });
   window.addEventListener('offline', () => { S.online = false; emit('net'); });
   // 記低幾時離開，下次開先知要唔要返首頁

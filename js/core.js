@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 49;
+export const APP_VER = 50;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -230,7 +230,7 @@ export const walkMin = m => Math.max(1, Math.ceil(m * 1.35 / (S.set.walk || 75) 
 /* ---------- 出門預留：落樓 + 等𨋢（按樓層、有冇𨋢、地區密度同繁忙時間估計） ---------- */
 // 平日朝早返工返學時間，𨋢大堂排隊耐好多
 export function isLiftPeak(t = now()){
-  const d = new Date(t + 288e5), m = d.getUTCHours() * 60 + d.getUTCMinutes(), wd = dayIdx();
+  const d = new Date(t + 288e5), m = d.getUTCHours() * 60 + d.getUTCMinutes(), wd = dayIdxAt(dayOff(t));
   return wd >= 1 && wd <= 5 && m >= 7 * 60 + 15 && m <= 9 * 60 + 15;
 }
 // 知道樓層：冇𨋢（村屋、唐樓）行樓梯每層約 18 秒；有𨋢 = 等𨋢 + 𨋢行 + 行出大堂
@@ -288,20 +288,19 @@ export function mtrTip(sta){
 export const isAirportBus = r => !!r && /^(?:A|NA)\d/.test(r.route || '') && r.co?.some(c => c === 'ctb' || c === 'kmb' || c === 'nlb');
 // 出門要幾耐（分鐘）同原因。由車站／港鐵站出發 = 0
 let doorMemo = {k: '', t: 0, v: null};
-export function doorInfo(from){
+export function doorInfo(from, t = now()){
   if (!from || from.kind === 'stop' || from.noDoor) return {min: 0, why: ''};
-  const k = [from.lat, from.lng, from.label, from.mode, from.here, S.set.doorMode, S.set.door, JSON.stringify([S.places?.home, S.places?.work, S.places?.custom])].join('|');
+  const peak = isLiftPeak(t), k = [peak, from.lat, from.lng, from.label, from.mode, from.here, S.set.doorMode, S.set.door, JSON.stringify([S.places?.home, S.places?.work, S.places?.custom])].join('|');
   if (doorMemo.k === k && Date.now() - doorMemo.t < 5000) return doorMemo.v;
-  const v = doorCalc(from);
+  const v = doorCalc(from, peak);
   doorMemo = {k, t: Date.now(), v};
   return v;
 }
-function doorCalc(from){
+function doorCalc(from, peak){
   const gps = from.mode === 'gps' || (from.here && S.here?.mode === 'gps');
   const name = gps ? '' : (from.label || '') + ' ' + (from.name?.zh || '') + ' ' + (from.name?.en || '');
   if (STATION.test(name)) return {min: 0, why: ''};
   if (S.set.doorMode === 'manual') return {min: S.set.door ?? 3, why: L('你嘅設定', 'your setting')};
-  const peak = isLiftPeak();
   // 屋企、公司、常用地點填咗樓層：用樓層計（最準）
   const P = S.places || {};
   for (const p of [P.home, P.work, ...(P.custom || [])]) if (p && p.floor != null && p.floor !== '' && p.lat != null && dist(p, from) < 120) return liftTime(p.floor, p.lift, peak);
@@ -414,31 +413,41 @@ const minOfDay = t => { const d = new Date(t + 288e5); return d.getUTCHours() * 
 export const railOpenAt = t => { const m = minOfDay(t); return !(m >= RAIL_CLOSE && m < RAIL_OPEN); };
 // 由 t 開始，下一次港鐵／輕鐵有車嘅時間
 export const railNextOpen = t => railOpenAt(t) ? t : t + (RAIL_OPEN - minOfDay(t)) * 60000 - (t % 60000);
+export const hasFreq = r => !!r?.freq && Object.keys(r.freq).length > 0;
+const NIGHT = /^N\d/;                               // 通宵線冇時間表：只當夜晚 11 點到朝早 6 點半有車
 // 某個時間有冇行（有時間表先判斷；巴士冇時間表當有；港鐵、輕鐵按服務時間）
 export function runningAt(r, t){
   const co = r.co?.[0];
   if (co === 'mtr' || co === 'lightRail') return railOpenAt(t);
-  if (!r.freq || !Object.keys(r.freq).length) return true;
+  if (!hasFreq(r)) return !NIGHT.test(r.route || '') || minOfDay(t) >= 1380 || minOfDay(t) < 390;
   const base = hkMidnight(), d = Math.floor((t - base) / 864e5), m = Math.floor((t - base - d * 864e5) / 60000);
   return freqDay(r, d).some(x => m >= x.s - 45 && m <= (x.e ?? x.s) + 45);
 }
 export const runningNow = r => runningAt(r, now());
 // 每條路線累積行車時間（分鐘），港鐵按綫路速度 + 停站時間計
 const MTR_SPEED = {AEL: 1450, TCL: 1100, EAL: 950, TML: 850};
+// 渡輪航程（分鐘）：運輸署公布嘅航行時間，有上下限就用較長嗰個；中環—長洲、屯門—大澳按普通船計
+const FERRY_MIN = {CECC: 60, CCCE: 60, CEMW: 40, MWCE: 40, KF3: 30, KF2: 27, KF1: 40, KF4: 10, HHNP: 8, NPHH: 8, KCNP: 14, NPKC: 14, 7059: 16, 7056: 12, 7021: [12, 12], 7025: 98, 7000004: 52, IICHCMUW: 36, IIMUWPEC: 20, IIPECMUW: 20};
 const cumCache = new WeakMap();
 export function cumTimes(r, co){
   let m = cumCache.get(r); if (!m) { m = {}; cumCache.set(r, m); }
   if (m[co]) return m[co];
   const st = r.stops[co] || [], n = st.length, seg = [];
   for (let k = 0; k < n - 1; k++) { const a = stopLoc(st[k]), b = stopLoc(st[k + 1]); seg.push(a && b ? dist(a, b) : 400); }
-  const total = seg.reduce((x, y) => x + y, 0) || 1;
+  // 巴士、小巴：每個站停車約 40 秒，頭 800 米市區速度，跟住主要道路，再長就當高速公路；再按官方全程時間微調。
+  // 用 96 條九巴線、1,760 段實時到站校準過（以前按距離平均分，市區短途會估得太快，例如旺角去深水埗 3 分鐘）。
+  // 嶼巴、小巴冇得校準，而且好多站冇人就飛站：有官方全程時間就跟足
+  const town = co === 'kmb' || co === 'ctb', stopT = town ? .65 : .35;
+  const raw = seg.map(d => { const m = d * 1.3; return stopT + Math.min(m, 800) / 370 + Math.min(Math.max(0, m - 800), 3200) / 700 + Math.max(0, m - 4000) / 1200; });
+  const fit = +r.jt > 0 ? Math.min(1.8, Math.max(.6, (+r.jt / (raw.reduce((x, y) => x + y, 0) || 1)) ** (town ? .35 : 1))) : 1;
+  const sail = FERRY.has(co) ? FERRY_MIN[r.route] : null, sea = seg.reduce((x, y) => x + y, 0) || 1;
   const c = [0];
   for (let k = 0; k < seg.length; k++) {
     let t;
     if (co === 'mtr') t = 0.6 + seg[k] / (MTR_SPEED[r.route] || 700);
     else if (co === 'lightRail') t = 0.4 + seg[k] / 350;
-    else if (r.jt && +r.jt > 0) t = +r.jt * seg[k] / total;
-    else t = seg[k] * 1.3 / 270;
+    else if (FERRY.has(co)) t = Array.isArray(sail) ? sail[k] : sail ? sail * seg[k] / sea : seg[k] / 400;
+    else t = raw[k] * fit;
     c.push(c[k] + t);
   }
   return (m[co] = c);
@@ -456,11 +465,35 @@ export function railNext(list, t){
   const gap = Math.min(15 * 60000, Math.max(2 * 60000, (a[n - 1] - a[0]) / (n - 1)));
   return a[n - 1] + gap * Math.max(1, Math.ceil((t - 30000 - a[n - 1]) / gap));
 }
-export function avgWait(r, co){
-  if (co === 'mtr') return 2.5;
-  if (co === 'lightRail') return 4;
-  const si = serviceInfo(r);
-  return si?.hw ? Math.min(20, si.hw / 2) : 8;
+// 港鐵平均班距（分鐘）：平日朝早繁忙、平日黃昏繁忙、平日非繁忙、星期六、星期日及假期（港鐵公司公布，有上下限就取中間）
+const MTR_HW = {ISL: [1.9, 2.1, 4.3, 3.9, 4.3], TWL: [2.1, 2.1, 4.3, 3.2, 4], KTL: [2.1, 2.3, 4.3, 3.8, 4], TKL: [2.5, 2.5, 5.3, 3.8, 5.3], SIL: [3.3, 3.3, 6.3, 5.3, 6],
+  TCL: [7, 6.5, 8.5, 8.3, 8.3], DRL: [5, 5, 10, 7.5, 7.5], TML: [2.9, 3.4, 6.5, 6, 6.7], EAL: [4.1, 3.2, 6, 5.9, 5.9], AEL: [10, 10, 10, 10, 10], LHP: [6.7, 6.7, 11.5, 9.1, 11.5], LMC: [11.5, 8.2, 11, 11, 11]};
+const dayOff = t => Math.floor((t - hkMidnight()) / 864e5);
+function mtrHeadway(r, t){
+  const st = r.stops.mtr || [], k = st.includes('LHP') ? 'LHP' : st.includes('LMC') ? 'LMC' : r.route, h = MTR_HW[k] || [3, 3, 5, 5, 5];
+  const d = dayIdxAt(dayOff(t)), m = minOfDay(t);
+  const v = d === 0 ? h[4] : d === 6 ? h[3] : m >= 450 && m < 570 ? h[0] : m >= 1020 && m < 1170 ? h[1] : h[2];
+  return m < 390 || m >= 1380 ? Math.max(v, 9) : v;      // 清晨同深夜班次疏啲
+}
+// 平均要等幾耐：t 係大約幾點去到車站（預先規劃就唔係而家）
+const waitCache = new WeakMap();
+export function avgWait(r, co, t = now()){
+  if (co === 'mtr') return mtrHeadway(r, t) / 2;
+  if (co === 'lightRail') return 5;
+  const b = Math.floor(t / 1800e3), hit = waitCache.get(r);
+  if (hit && hit.b === b) return hit.w;
+  let w = 8;
+  if (hasFreq(r)) {
+    const d = dayOff(t), m = Math.floor((t - hkMidnight() - d * 864e5) / 60000), f = freqDay(r, d);
+    const cur = f.find(x => x.e != null && x.hw && x.s <= m && m <= x.e);
+    if (cur) w = Math.min(20, cur.hw / 120);
+    else {                                               // 逐班列出嘅時間表（例如渡輪）：前後兩班相隔嘅一半
+      const ss = f.map(x => x.s), nx = ss.find(x => x >= m), pv = ss.filter(x => x < m).pop();
+      if (nx != null) w = Math.min(30, Math.max(3, pv != null ? (nx - pv) / 2 : nx - m));
+    }
+  }
+  waitCache.set(r, {b, w});
+  return w;
 }
 // 按時間表推算下幾班（渡輪用）
 export function nextDepartures(r, co, seq, n = 3){
@@ -490,6 +523,51 @@ export function nextDepAfter(r, co, seq, t){
       }
     }
     if (best != null) return best;
+  }
+  return null;
+}
+// 搜尋路線用：t 去到車站，跟時間表要等幾耐（分鐘）。疏班車差一班就等成個鐘，用平均數會計錯
+const depCache = new WeakMap();
+export function waitAfter(r, co, seq, t){
+  if (co === 'mtr' || co === 'lightRail' || !hasFreq(r)) return avgWait(r, co, t);
+  const b = Math.floor(t / 3600e3); let m = depCache.get(r);
+  if (!m) depCache.set(r, m = new Map());
+  let a = m.get(b);
+  if (!a) {
+    const lo = b * 3600e3 - 3 * 3600e3, hi = lo + 8 * 3600e3, base = hkMidnight(); a = [];
+    for (let d = dayOff(lo); d <= dayOff(hi); d++) for (const f of freqDay(r, d)) {
+      const z = base + d * 864e5, step = f.e != null && f.hw ? f.hw / 60 : 0;
+      for (let k = f.s; k <= (step ? f.e : f.s); k += step || 1) { const x = z + k * 60000; if (x >= lo && x <= hi) a.push(x); }
+    }
+    a.sort((x, y) => x - y);
+    if (m.size > 8) m.clear();
+    m.set(b, a);
+  }
+  const off = rideMin(r, co, 0, seq) * 60000, want = t - off - 30000; let i = 0, j = a.length;
+  while (i < j) { const k = (i + j) >> 1; if (a[k] < want) i = k + 1; else j = k; }
+  return i < a.length ? Math.max(0, (a[i] + off - t) / 60000) : 90;
+}
+// 冇啱嘅實時班次時，按時間表估下一班（規劃、首頁同倒數一定要用同一個計法，否則兩邊時間唔夾）。
+// 營辦商有回覆但冇講有車：10 分鐘內就唔好話有車；有實時班次但全部趕唔切：由最後嗰班之後再數
+const LIVE_CO = new Set(['kmb', 'ctb', 'gmb', 'nlb', 'lrtfeeder']);
+export function guessDep(r, co, seq, t, res){
+  const l = res?.list || [];
+  if (res && !res.err && LIVE_CO.has(co)) t = Math.max(t, l.length ? l[l.length - 1].t + 120000 : now() + 600000);
+  const x = nextDepAfter(r, co, seq, t - 30000);
+  return x && x - t < 2.5 * 3600e3 ? x : null;
+}
+// 相反：T 之前（包括 T）呢個站最後一班，計「幾點前到」用
+export function lastDepBefore(r, co, seq, T){
+  if (!hasFreq(r)) return null;
+  const off = rideMin(r, co, 0, seq), base = hkMidnight(), d0 = Math.floor((T - off * 60000 - base) / 864e5);
+  for (const d of [d0, d0 - 1]) {
+    const mid = base + d * 864e5, lim = (T - mid) / 60000 - off; let best = null;
+    for (const f of freqDay(r, d)) {
+      if (f.s > lim) continue;
+      const m = f.e == null || !f.hw ? f.s : f.s + Math.floor((Math.min(lim, f.e) - f.s) / (f.hw / 60)) * f.hw / 60;
+      if (best == null || m > best) best = m;
+    }
+    if (best != null) return mid + (best + off) * 60000;
   }
   return null;
 }
@@ -577,6 +655,9 @@ export function gmbDesc(r){
     .then(j => { const d = j?.data?.[0]; return d ? {zh: d.description_tc || '', en: d.description_en || ''} : null; }).catch(() => { gmbDescCache.delete(id); return null; }));
   return gmbDescCache.get(id);
 }
+// 行路轉綫但當同一程收費嘅港鐵站
+const PAIR = {CEN: 'HOK', HOK: 'CEN', TST: 'ETS', ETS: 'TST'};
+export const sameFareZone = (a, b) => a === b || PAIR[a] === b;
 export const isMtrStation = id => (S.IDX.get(id) || []).some(e => e.co === 'mtr');
 export const fareAt = (r, seq) => { const f = r.fares?.[seq]; return f != null && f !== '' ? +f : null; };
 // 按車費類別調整（成人 / 學生港鐵半價 / 長者及合資格殘疾人士 $2 優惠；機場快綫及 A/NA 機場巴除外）
@@ -600,7 +681,8 @@ export function adjustFare(f, co, route){
 export function legFare(r, co, bseq, aseq){
   const st = r.stops[co] || [];
   let raw = null;
-  if (co === 'mtr') raw = aseq == null ? null : mtrFare(st[bseq], st[aseq]);
+  if (co === 'mtr' && r.route === 'AEL') raw = null;     // 機場快綫另有票價，開放數據冇：寧願唔講，唔好當普通港鐵計
+  else if (co === 'mtr') raw = aseq == null ? null : mtrFare(st[bseq], st[aseq]);
   else if (co === 'lightRail') raw = aseq == null ? null : lrtFare(st[bseq], st[aseq]);
   else raw = fareAt(r, bseq);
   return adjustFare(raw, co, r.route);
@@ -609,10 +691,13 @@ export {mtrFare, lrtFare};
 export const money = v => v == null ? '' : '$' + (Math.round(v * 10) / 10).toFixed(1);
 
 /* ---------- 雜項 ---------- */
-export function toast(msg, ms = 3200){
+// act：[掣名, 做乜]，例如「還原」
+export function toast(msg, ms = 3200, act){
   const t = $('toast'); if (!t) return;
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms);
+  t.textContent = msg; t.classList.toggle('act', !!act);
+  if (act) { const b = document.createElement('button'); b.type = 'button'; b.textContent = act[0]; b.onclick = () => { t.classList.remove('on', 'act'); act[1](); }; t.append(b); }
+  t.classList.add('on');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on', 'act'), ms);
 }
 export function speak(text){
   try {
@@ -640,6 +725,7 @@ export const icon = {
   arrow: deg => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(deg)}deg)"><path d="M12 3l6 9h-4v9h-4v-9H6z" fill="currentColor"/></svg>`,
   down: '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>',
   people: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500" stroke="currentColor" stroke-width="2" fill="none"/><path d="M3 20c.6-3.600 2.800-5.500 6-5.500s5.400 1.900 6 5.500M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.900c2 .7 3.200 2.400 3.500 5.100" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
+  gear: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.600" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="8" cy="17" r="2.600" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
   chart: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" stroke="currentColor" stroke-width="2.400" fill="none"/></svg>',
   back: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="2.6" fill="none"/></svg>',
   door: '<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3h9v18M14 12h7m-3-3 3 3-3 3" stroke="currentColor" stroke-width="2.2" fill="none"/><circle cx="11" cy="12" r="1.3" fill="currentColor"/></svg>',
