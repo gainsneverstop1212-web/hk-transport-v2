@@ -109,7 +109,7 @@ async function draw(){
       let qT = 0;
       try {
         // 未定位但係學識咗嘅通勤：用平時嘅起點計（通常係屋企）
-        const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label, kind: S.here.kind || null, noDoor: !!S.here.noDoor} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
+        const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label, kind: S.here.kind || null, noDoor: !!S.here.noDoor, mode: S.here.mode || null, acc: S.here.acc || null} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
         // 路線出事：揀一個唔經受影響路線嘅方案排頭
         const bad = badLines(), opt = {loose: bad.size > 0, wait: 8000}, hit = x => x.legs.map(legLine).filter(k => bad.has(k));
         const build = all => {
@@ -196,9 +196,8 @@ function paint(t, loading){
   if (!t) {
     // 未設定地點，或者已經喺屋企／公司附近
     h = allPlaces().length ? `<section class="smart">${targetSeg(null)}<h2>${L('你已經到咗', 'You’re there')}</h2><p class="sm-to">${L('想去第二度，喺上面揀或者用「規劃」。', 'Pick another place above, or use Plan.')}</p></section>`
-      : `<section class="card smart"><h2>${L('一開就見到幾時出門', 'See when to leave, right away')}</h2><p class="sm-to">${L('設定屋企同公司或者學校，朝早計返工返學，夜晚計返屋企。', 'Set Home and Work or School: mornings show the way there, evenings the way back.')}</p>
-        <button class="btn-y big" type="button" data-h="set" data-k="home" style="margin-top:18px">${L('設定屋企', 'Set Home')}</button><div class="links">${lk('set" data-k="work', L('設定公司／學校', 'Set Work or School'))}</div></section>`;
-  } else if (!S.here && !t.from) h = `<section class="smart">${targetSeg(t)}<h2>${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}</h2><p class="sm-to">${L('撳下面「定位」，就計到你幾時要出門。', 'Tap Locate below to see when to leave.')}</p></section>`;
+      : `<section class="card setup"><button class="tool-r" type="button" data-h="set" data-k="home"><span class="plc-i">${icon.home}</span><span class="plc-t"><b>${L('設定屋企', 'Set Home')}</b><small>${L('之後一開就見到幾時要出門', 'Then see when to leave as soon as you open the app')}</small></span>${icon.chev}</button></section>`;      // 新用家：先俾佢睇附近有咩車，設定留喺一行
+  } else if (!S.here && !t.from) h = `<section class="smart">${targetSeg(t)}<h2>${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}</h2><p class="sm-to">${L('撳下面「定位」，就計到幾時要出門。', 'Tap Locate below to see when to leave.')}</p></section>`;
   else if (loading && !smart) h = `<section class="smart">${targetSeg(t)}<p class="sm-to">${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}</p><h2>${L('計緊最快路線…', 'Finding the fastest trip…')}</h2></section>`;
   else if (smart) {
     const o = smart.opts[smart.i], hb = t.habit;
@@ -254,7 +253,7 @@ function onClick(e){
   else if (a === 'go' && smart) startTrip({...toTrip(smart.opts[smart.i], smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
   else if (a === 'meet') openMeet();
   else if (a === 'near') $('v-near').querySelector('.where').scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
-  else if (a === 'more' && smart) planTo({...smart.t}, smart.from);
+  else if (a === 'more' && smart) planTo({...smart.t}, S.here ? {...smart.from, here: true} : smart.from);
   else if (a === 'nav' && smart) window.open(walkUrl(smart.from, smart.t), '_blank', 'noopener');
 }
 

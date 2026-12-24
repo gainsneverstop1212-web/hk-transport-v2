@@ -1,5 +1,5 @@
 // 港住走 · 我的：常用地點、收藏路線、設定（「幾時出門」喺 home.js）
-import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, walkMin, doorMin, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize, applyTheme} from './core.js';
+import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, reachMin, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize, applyTheme} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, holding, emit, places, placeName, placeList, savePlaces, favs, toggleFav, openSheet, closeSheet, openPage, back, attachPicker} from './ui.js';
 import {planTo} from './plan.js';
@@ -18,8 +18,8 @@ let confirmCell = false, favEta = new Map(), favAt = 0, favSort = store.get('fav
 const placeByKey = k => k === 'home' ? places.home : k === 'work' ? places.work : k?.startsWith('c') ? (places.custom || [])[+k.slice(1)] : null;
 export function initSaved(){
   $('v-saved').innerHTML = `<div class="wrap"><div>
-    <div class="plc tools" id="tools"></div>
-    <h2 class="sec">${L('常用地點', 'Places')}</h2><div id="plc" class="plc"></div></div>
+    <h2 class="sec">${L('常用地點', 'Places')}</h2><div id="plc" class="plc"></div>
+    <div class="plc tools" id="tools"></div></div>
     <div>    <div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div class="seg sm" id="favSortSeg" role="group" aria-label="${L('常用路線排序', 'Sort pinned routes')}"><button type="button" data-a="favSort" data-v="near" aria-pressed="${favSort === 'near'}">${L('最近你', 'Nearest')}</button><button type="button" data-a="favSort" data-v="recent" aria-pressed="${favSort !== 'near'}">${L('最近加入', 'Recent')}</button></div></div><div id="favl" class="favs"></div>
     <div id="setGo" class="plc"></div></div></div>`;
   $('v-saved').addEventListener('click', onClick);
@@ -79,9 +79,9 @@ function doorRow(){
   };
   const customFl = (places.custom || []).map((c, i) => fl('c' + i, placeName('c' + i, c))).join('');
   const anyPlace = !!(places.home || places.work || (places.custom && places.custom.length));
-  return `<div class="set-r door"><span>${L('出門預留：落樓＋等𨋢', 'Getting out: stairs + lift')}<small class="set-s">${auto
-      ? L('自動：村屋、低矮樓宇 1 分鐘；高樓地區 3 分鐘，平日朝早繁忙時間 4 分鐘。常用地點填咗樓層就按樓層同有冇𨋢計。由車站出發唔計。', 'Auto: 1 min for low-rise, 3 min in high-rise areas (4 at weekday rush hour). Add floors for your saved places below.')
-      : L('每次出門都加呢個固定時間（由車站出發除外）。', 'Always add this fixed time (except from a stop).')}</small></span>
+  return `<div class="set-r door"><span>${L('落樓時間', 'Time to get downstairs')}<small class="set-s">${auto
+      ? L('喺屋企、公司或者其他常用地點，先會加落樓時間；喺街就唔加。填埋樓層會準啲。', 'Added only when you’re at a saved place, not on the street. Add your floor for accuracy.')
+      : L('由屋企、公司或者其他常用地點出發，固定加呢個時間；喺街就唔加。', 'Fixed time added when leaving a saved place, not on the street.')}</small></span>
     <div class="seg">${[['auto', '自動', 'Auto'], ['manual', '手動', 'Fixed']].map(([v, zh, en]) => `<button type="button" data-a="doorMode" data-v="${v}" aria-pressed="${(S.set.doorMode || 'auto') === v}">${L(zh, en)}</button>`).join('')}</div>
     ${auto ? (anyPlace ? fl('home', placeName('home', places.home)) + fl('work', placeName('work', places.work)) + customFl : `<p class="door-n">${L('喺「我的」設定常用地點，就可以填樓層。', 'Set places under Me to add floors.')}</p>`)
       : `<div class="seg">${[0, 2, 3, 5, 8].map(v => `<button type="button" data-a="door" data-v="${v}" aria-pressed="${(S.set.door ?? 3) === v}">${v ? v + L(' 分', ' min') : L('唔使', 'None')}</button>`).join('')}</div>`}
@@ -94,20 +94,23 @@ function drawSettings(){
   if (ae && ae.tagName === 'INPUT' && $('setl')?.contains(ae)) return;
   const sp = [[60, '慢', 'Slow'], [75, '正常', 'Normal'], [90, '快', 'Fast']];
   const ft = [['adult', '成人', 'Adult'], ['student', '學生', 'Student'], ['elderly', '$2 長者', '$2 JoyYou']];
+  const advOpen = !!$('setl').querySelector('.adv-set')?.open;      // 重畫唔會收埋返
   $('setl').innerHTML = `
+    <div class="set-r"><span>${L('字體大小', 'Text size')}<small class="set-s">${L('長者或者睇唔清可以揀大字', 'Larger text for easier reading')}</small></span><div class="seg">${[['normal', '標準', 'Normal'], ['large', '大', 'Large'], ['xl', '特大', 'X-Large']].map(([v, zh, en]) => `<button type="button" data-a="text" data-v="${v}" aria-pressed="${S.set.text === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('語言', 'Language')}</span><div class="seg">${[['zh', '中文'], ['en', 'English']].map(([k, t]) => `<button type="button" data-a="lang" data-v="${k}" aria-pressed="${S.set.lang === k}">${t}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('深淺色', 'Appearance')}</span><div class="seg">${[['auto', '跟手機', 'Auto'], ['light', '淺色', 'Light'], ['dark', '深色', 'Dark']].map(([v, zh, en]) => `<button type="button" data-a="theme" data-v="${v}" aria-pressed="${(S.set.theme || 'auto') === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('車費類別', 'Fare type')}<small class="set-s">${L('影響路線車費同「最平」排序（學生＝港鐵約半價；$2＝長者／樂悠咭優惠）', 'Applies to route fares & Cheapest sort (Student = ~50% off MTR; $2 = JoyYou)')}</small></span><div class="seg">${ft.map(([v, zh, en]) => `<button type="button" data-a="fareType" data-v="${v}" aria-pressed="${(S.set.fareType || 'adult') === v}">${L(zh, en)}</button>`).join('')}</div></div>
-    <div class="set-r"><span>${L('字體大小', 'Text size')}<small class="set-s">${L('長者或者睇唔清可以揀大字', 'Larger text for easier reading')}</small></span><div class="seg">${[['normal', '標準', 'Normal'], ['large', '大', 'Large'], ['xl', '特大', 'X-Large']].map(([v, zh, en]) => `<button type="button" data-a="text" data-v="${v}" aria-pressed="${S.set.text === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('步速（計出門時間用）', 'Walking pace')}</span><div class="seg">${sp.map(([v, zh, en]) => `<button type="button" data-a="walk" data-v="${v}" aria-pressed="${S.set.walk === v}">${L(zh, en)}</button>`).join('')}</div></div>
     ${doorRow()}
     <div class="set-r"><span>${L('出門同落車通知', 'Leave & alight alerts')}</span><button class="btn-d sm" data-a="notif" type="button">${'Notification' in window ? (Notification.permission === 'granted' ? L('已開啟', 'On') : L('開啟', 'Turn on')) : (IOS_TAB ? L('要先加到主畫面', 'Add to Home Screen first') : L('唔支援', 'Unsupported'))}</button></div>
     ${pushAvail() || (PUSH_WANTED && IOS_TAB) ? `<div class="set-r"><span>${L('背景通知（熄咗 app 都收到）', 'Background alerts (app closed)')}<small class="set-s">${L('出門時間、約會，同你常用路線出事。開咗會將路線名同提示時間交俾通知伺服器，唔會送出你嘅位置。', 'Leave times, meet-ups and problems on your routes. Turning this on sends route names and alert times to the alert server, never your location.')}</small></span><button class="btn-d sm" data-a="push" type="button">${pushAvail() ? pushOn() ? L('關閉', 'Turn off') : L('開啟', 'Turn on') : L('要先加到主畫面', 'Add to Home Screen first')}</button></div>` : ''}
+    <details class="adv-set"${advOpen ? ' open' : ''}><summary>${L('進階設定', 'Advanced')}${icon.down}</summary>
     <div class="set-r"><span>${L('自動學識通勤習慣', 'Learn my commute')}<small class="set-s">${L('用出門倒數 3 日或以上，就會喺平時出門前自動出建議。未登入時只存喺呢部機；登入後會隨帳戶同步。', 'After 3+ days of countdowns, suggests your usual trip automatically. Stored locally when signed out; syncs with your account when signed in.')}</small>${learned().map(g => `<small class="set-s habit-l">· ${esc(describe(g))}</small>`).join('')}</span><div class="sh-inline"><div class="seg">${[['on', '開', 'On'], ['off', '關', 'Off']].map(([v, zh, en]) => `<button type="button" data-a="learn" data-v="${v}" aria-pressed="${S.set.learn === v}">${L(zh, en)}</button>`).join('')}</div><button class="btn-d sm" data-a="forget" type="button">${L('清除紀錄', 'Clear')}</button></div></div>
     <div class="set-r"><span>${L('螢幕常亮（出門倒數時）', 'Keep screen on (countdown)')}<small class="set-s">${('getBattery' in navigator ? L('等車同搭車先開，電量低過 20% 自動停', 'Only while waiting or riding; pauses under 20% battery') : L('等車同搭車先開；呢部機睇唔到電量，電量低記得自己熄', 'Only while waiting or riding; this device can’t report battery, so turn it off when low'))}</small></span><div class="seg">${[['auto', '自動', 'Auto'], ['off', '關', 'Off']].map(([v, zh, en]) => `<button type="button" data-a="awake" data-v="${v}" aria-pressed="${S.set.awake === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('自動更新路線資料（約 2 MB）', 'Auto-update route data (~2 MB)')}<small class="set-s">${L('上次更新：', 'Last updated: ')}${store.get('dbTime', 0) ? new Date(store.get('dbTime', 0)).toLocaleDateString('zh-HK', {timeZone: 'Asia/Hong_Kong'}) + ' ' + hhmm(store.get('dbTime', 0)) : '—'}${S.set.data === 'wifi' && !('connection' in navigator) ? L(' · 呢部機分唔到 Wi-Fi，所以唔會自動更新；用緊 Wi-Fi 時撳「而家更新」', ' · this device can’t tell Wi-Fi apart, so no auto-update; tap “Update now” on Wi-Fi') : ''}</small></span><div class="seg">${[['auto', '每日', 'Daily'], ['wifi', '只限 Wi-Fi', 'Wi-Fi only'], ['manual', '手動', 'Manual']].filter(([v]) => v !== 'wifi' || 'connection' in navigator || S.set.data === 'wifi').map(([v, zh, en]) => `<button type="button" data-a="data" data-v="${v}" aria-pressed="${S.set.data === v}">${L(zh, en)}</button>`).join('')}</div></div>
     <div class="set-r"><span>${L('App 版本', 'App version')}<small class="set-s">${L(`而家用緊第 ${APP_VER} 版`, `You’re on v${APP_VER}`)}</small></span><button class="btn-d sm" data-a="ver" type="button">${L('檢查更新', 'Check for update')}</button></div>
-    <div class="set-r"><span>${L('路線資料', 'Route data')}</span><div class="sh-inline"><button class="btn-d sm" data-a="upd" type="button">${L('而家更新', 'Update now')}</button><button class="btn-d sm" data-a="clear" type="button">${L('清除重下載', 'Reset')}</button></div></div>
+    <div class="set-r"><span>${L('路線資料', 'Route data')}</span><div class="sh-inline"><button class="btn-d sm" data-a="upd" type="button">${L('而家更新', 'Update now')}</button><button class="btn-d sm" data-a="clear" type="button">${L('重新下載', 'Download again')}</button></div></div>
+    </details>
     <p class="hint">${L('裝喺主畫面用效果最好：iPhone 用 Safari 撳「分享」→「加至主畫面」。通知、落車提示同螢幕常亮，只喺 app 開住嗰陣有效。', 'Best installed: in Safari tap Share → Add to Home Screen. Alerts and keep-awake work while the app is open.')} ${L('iPhone 鎖咗機唔會響提示，可以喺倒數畫面撳「加入行事曆提醒」。', 'iPhone won’t alert while locked. Use “Add calendar alarms” on the countdown.')}</p>`;
 }
 async function togglePush(b){
@@ -161,7 +164,7 @@ async function drawFavs(){
     seg.hidden = favs.size < 2;
     for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.v === favSort));
   }
-  if (!favs.size) { el.innerHTML = `<p class="hint">${L('喺「出門」或者路線頁撳星星，常用路線就會喺度出現，隨時睇到幾時到站。', 'Tap the star on Go or a route page to pin it here.')}</p>`; return; }
+  if (!favs.size) { el.innerHTML = `<p class="hint">${L('喺首頁或者路線頁撳星星，常用路線就會喺度出現，隨時睇到幾時到站。', 'Tap the star on Today or a route page to pin it here.')}</p>`; return; }
   await loadFavEta();
   if (holding(drawFavs)) return;
   el.innerHTML = favRows();
@@ -202,7 +205,7 @@ export function favRows(limit){
     const sub = (d.kind === 'mtr' ? lineName(d.line) + ' · ' + stopName(d.sta) : stopName(d.stop)) + (dm ? ' · ' + dm : '');
     const all = (favEta.get(id) || []).filter(e => mins(e.t) >= 0), far = favDist(d);
     // 同附近車站一致：行得到嘅站，大字係趕得切嗰班，趕唔切嘅縮細劃線
-    const need = S.here?.mode === 'gps' && far <= 35 ? 0 : far < 1500 ? walkMin(far) + doorMin(S.here) : 0, okI = all.findIndex(e => mins(e.t) >= need), i0 = Math.max(0, okI), l = all.slice(i0);
+    const need = S.here && far < 1500 ? reachMin(far) : 0, okI = all.findIndex(e => mins(e.t) >= need), i0 = Math.max(0, okI), l = all.slice(i0);
     const miss = i0 ? `<s class="miss" aria-label="${L('趕唔切嘅班次', 'Too soon to catch')}">${mins(all[i0 - 1].t) <= 0 ? L('即將', 'Now') : mins(all[i0 - 1].t)}</s>` : '';
     const rev = !limit && d.kind === 'bus' && reverseOf(d) ? `<button class="rev" type="button" data-a="rev" data-fid="${esc(id)}" aria-label="${L('睇回程', 'Return trip')}">${L('睇回程', 'Return trip')}</button>` : '';
     return `<div class="row fav-row${limit ? ' ns' : ''}" data-fid="${esc(id)}" role="button" tabindex="0" aria-label="${esc((d.kind === 'mtr' ? lineName(d.line) : d.route || r?.route || '') + ' ' + L('往', 'to') + ' ' + title + (l[0] ? '，' + (mins(l[0].t) <= 0 ? L('即將到站', 'arriving now') : mins(l[0].t) >= 60 ? hhmm(l[0].t) : L(`${mins(l[0].t)} 分鐘後到`, `in ${mins(l[0].t)} minutes`)) : ''))}">${tiles}<div class="dst"><b>${esc(title)}</b><small>${esc(sub)}</small>${rev}</div>

@@ -12,7 +12,7 @@ if (meet && !(meet.at > now() - 3600e3)) meet = null;
 if (meet && !Array.isArray(meet.people)) meet.people = [];
 const save = () => { store.set('meet', meet); emit('meet'); };
 const fresh = () => ({dest: null, at: Math.ceil((now() + 5400e3) / 900e3) * 900e3, me: null, people: []});
-const meFrom = () => meet.me || (S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.mode === 'manual' ? S.here.label : L('你嘅位置', 'Your location'), noDoor: !!S.here.noDoor} : null);
+const meFrom = () => meet.me || (S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.mode === 'manual' ? S.here.label : L('你嘅位置', 'Your location'), noDoor: !!S.here.noDoor, mode: S.here.mode || null, acc: S.here.acc || null} : null);
 const rows = () => [{me: true, name: L('你', 'You'), from: meFrom()}, ...meet.people];
 export const meetLine = () => meet?.dest ? `${friendlyDT(meet.at)} · ${meet.dest.label}` : L('幾個人各自出發，計大家幾點出門', 'Work out when everyone should leave');
 export function meetSoon(){
@@ -120,7 +120,7 @@ export function openMeet(){
     }
     else if (a === 'del') { meet.people.splice(i, 1); save(); calc(); }
     else if (a === 'later') { meet.at = +b.dataset.t; save(); calc(); }
-    else if (a === 'plan') { const f = meFrom(), d = {...meet.dest}, at = meet.at; p.close(() => planTo(d, f, at)); }
+    else if (a === 'plan') { const f = {...meFrom(), here: !meet.me}, d = {...meet.dest}, at = meet.at; p.close(() => planTo(d, f, at)); }
     else if (a === 'end') { meet = null; store.del('meet'); res.clear(); token++; pushJob('meet', null); emit('meet'); p.close(() => toast(L('已取消約會', 'Meet-up cancelled'))); }
     else if (a === 'share') share();
   });

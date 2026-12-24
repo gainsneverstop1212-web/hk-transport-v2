@@ -16,7 +16,7 @@ import {dueCommute} from './habit.js';
 import {initAccount} from './account.js';
 
 const TABS = [
-  ['near', '出門', 'Go', '<path d="M5 21V3h9v18M14 12h7m-3-3 3 3-3 3" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="11" cy="12" r="1.2" fill="currentColor"/>'],
+  ['near', '首頁', 'Today', '<path d="M4 11 12 4l8 7v9h-5.500v-6h-5v6H4z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
   ['route', '路線', 'Routes', '<rect x="4" y="3" width="16" height="15" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4 11h16M7 21v-3M17 21v-3" stroke="currentColor" stroke-width="2"/>'],
   ['plan', '規劃', 'Plan', '<circle cx="6" cy="18" r="2.5" fill="currentColor"/><circle cx="18" cy="6" r="2.5" fill="currentColor"/><path d="M8 18h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5" stroke="currentColor" stroke-width="2" fill="none"/>'],
   ['saved', '我的', 'Me', '<circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4.500 20.500c.8-4 3.600-6 7.500-6s6.700 2 7.500 6" stroke="currentColor" stroke-width="2" fill="none"/>']
@@ -26,8 +26,8 @@ function shell(){
   applyTextSize(); applyTheme();
   document.documentElement.lang = S.set.lang === 'en' ? 'en' : 'zh-HK';
   document.title = L('港住走 · 香港巴士港鐵出門倒數', 'Rushing HK · When to leave for your bus & MTR');
-  $('foot').innerHTML = L('到站時間來自運輸署 DATA.GOV.HK 及各營辦商開放數據，只供參考。路線整合：<a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">HK Bus Crawling@2021</a>；地圖及地址：地政總署、政府地址查詢服務；商店及地標搜尋：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者（Photon）。電車同紅色小巴暫時冇開放實時數據。',
-    'Arrival times from the Transport Department (DATA.GOV.HK) and operators’ open data, for reference only. Route data: <a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">HK Bus Crawling@2021</a>; maps and addresses: Lands Department and the Address Lookup Service; shop and landmark search: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (Photon). Trams and red minibuses have no open real-time data.');
+  $('foot').innerHTML = `<details><summary>${L('到站時間只供參考 · 資料來源', 'Times are for reference · Data sources')}</summary><p>${L('到站時間來自運輸署 DATA.GOV.HK 及各營辦商開放數據，只供參考。路線整合：<a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">HK Bus Crawling@2021</a>；地圖及地址：地政總署、政府地址查詢服務；商店及地標搜尋：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者（Photon）。電車同紅色小巴暫時冇開放實時數據。',
+    'Arrival times from the Transport Department (DATA.GOV.HK) and operators’ open data, for reference only. Route data: <a href="https://github.com/hkbus/hk-bus-crawling" target="_blank" rel="noopener">HK Bus Crawling@2021</a>; maps and addresses: Lands Department and the Address Lookup Service; shop and landmark search: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (Photon). Trams and red minibuses have no open real-time data.')}</p></details>`;
   $('tabs').setAttribute('aria-label', L('主選單', 'Main menu'));
   $('trip').setAttribute('aria-label', L('出門倒數', 'Leave countdown'));
   $('alertBar').setAttribute('aria-label', L('你嘅路線消息', 'Alerts for your routes'));

@@ -1,5 +1,5 @@
 // 港住走 service worker：app 外殼用部機入面嗰份即刻開（成套一齊換版本），實時到站一律唔快取
-const SHELL = 'hkgo-shell-v53';   // 同 js/core.js 嘅 APP_VER 一齊改
+const SHELL = 'hkgo-shell-v55';   // 同 js/core.js 嘅 APP_VER 一齊改
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/eta.js', './js/ui.js', './js/map.js',
   './js/home.js', './js/rain.js', './js/nearby.js', './js/route.js', './js/plan.js', './js/trip.js', './js/saved.js', './js/news.js', './js/fares.js', './js/wx.js', './js/habit.js', './js/alerts.js', './js/share.js', './js/report.js', './js/meet.js', './js/push.js', './js/push-config.js', './js/account.js', './js/account-config.js', './share.html',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];
@@ -30,8 +30,9 @@ self.addEventListener('fetch', e => {
   // 絕對唔好攔截 Firebase Auth 嘅 /__/auth/* 路徑，否則會破壞 OAuth state 導致 missing initial state
   if (u.pathname.startsWith('/__/')) return;
   const leaflet = u.hostname === 'cdnjs.cloudflare.com' && u.pathname.includes('/leaflet/');
-  // Google 字體、Leaflet：快取優先（檔案唔會變），冇網都唔會變返預設字體
-  if (leaflet || u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') {
+  // Google 字體、Leaflet、登入元件（網址有版本號）：快取優先（檔案唔會變），冇網都唔會變返預設字體，登入狀態亦即刻認得返
+  const fbjs = u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/');
+  if (leaflet || fbjs || u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') {
     e.respondWith(caches.match(e.request, {ignoreVary: true}).then(hit => hit || fetch(e.request).then(r => { if (r.ok || r.type === 'opaque') { const copy = r.clone(); caches.open(LIB).then(c => c.put(e.request, copy)); } return r; })));
     return;
   }

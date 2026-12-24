@@ -16,6 +16,15 @@ const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false, gsiLoading = null, gsiReady = false;
 export const enabled = () => !!FIREBASE_CONFIG || !!be?.fake;
 export const currentUser = () => user;
+// 登入元件要幾秒先載入好（更新完、慢網會更耐）。上次登入咗就先記住係邊個，唔好即刻顯示「登入帳戶」，等人以為登入冇咗
+let settled = false, failed = false, expired = false, tryT = null, tries = 0;
+const WHO = 'acctUser';
+const pending = () => !user && !settled && !be?.fake && store.get('acctSeen', false) && !(failed && !store.get(WHO, null));
+function setUser(u){
+  user = u || null; settled = true; failed = false;
+  if (user) { expired = false; store.set(WHO, {n: (user.displayName || '').trim(), e: (user.email || '').trim()}, true); store.set('acctSeen', true, true); }
+  emit('account');
+}
 const isSameAuthOrigin = () => location.hostname === FIREBASE_CONFIG?.authDomain;
 const useGis = () => !!GOOGLE_CLIENT_ID && isSameAuthOrigin() && !be?.fake;
 
@@ -186,13 +195,25 @@ export function initAccount(){
   on('tab', t => { if (t === 'saved' && !be && !loading) backend().then(watch).catch(() => {}); });
   // 之前登入過就喺開機時即刻載入並檢查跳轉登入結果
   if (!store.get('acctSeen', false) && !be?.fake) return;
-  setTimeout(() => backend().then(async b => { await b.checkRedirect?.(); watch(b); }).catch(() => {}), 400);
+  setTimeout(connect, 400);
+  const again = () => { if (failed && !document.hidden) { tries = 0; connect(); } };
+  window.addEventListener('online', again); document.addEventListener('visibilitychange', again);
+}
+// 載入唔到登入元件：隔一陣自動再試，唔使用家重新登入
+function connect(){
+  clearTimeout(tryT);
+  if (watching) return;
+  backend().then(async b => { await b.checkRedirect?.(); watch(b); }).catch(() => {
+    failed = true; emit('account');
+    if (tries < 6) tryT = setTimeout(connect, Math.min(60000, 3000 * 2 ** tries++));
+  });
 }
 let watching = false;
 function watch(b){
   if (watching) return; watching = true;
   b.onUser(async u => {
-    user = u || null; emit('account');
+    if (!u && store.get(WHO, null)) { expired = true; store.del(WHO, true); }      // 本身登入咗，但 Google／Firebase 話已經失效
+    setUser(u);
     if (user && !signingIn && await pullAndMerge()) {
       toast(L('已攞返你帳戶嘅設定同常用地點', 'Restored your settings and places'), 2500);
     }
@@ -212,7 +233,7 @@ export function signIn(kind){
   const p = be.signIn(kind);
   return Promise.resolve(p).then(async u => {
     if (!u) return;                                   // 跳轉登入中
-    user = u; store.set('acctSeen', true, true); emit('account');
+    setUser(u);
     const changed = await pullAndMerge(true);
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in. Settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in. Your settings will sync'), 3000);
   }).catch(e => {
@@ -234,7 +255,7 @@ export async function signInWithGoogleToken(idToken){
     const b = await backend(); watch(b);
     const u = await b.signInWithIdToken(idToken);
     if (!u) return;
-    user = u; store.set('acctSeen', true, true); emit('account');
+    setUser(u);
     const changed = await pullAndMerge(true);
     toast(changed ? L('登入咗，已攞返你之前嘅設定', 'Signed in. Settings restored') : L('登入咗，你嘅設定會自動同步', 'Signed in. Your settings will sync'), 3000);
   } catch (e) {
@@ -277,14 +298,16 @@ export function mountGoogleBtn(){
   });
 }
 export async function signOut(){
-  try { await upload(); await be?.signOut(); } catch {}
-  user = null; emit('account');
+  store.del(WHO, true);
+  // 最多等 2.5 秒上傳：冇網嗰陣 Firebase 會一直等，之前撳咗登出會冇反應
+  try { await Promise.race([upload(), new Promise(r => setTimeout(r, 2500))]); clearTimeout(upT); await be?.signOut(); } catch {}
+  store.del('acctSeen', true); setUser(null);
   toast(L('已登出；資料仍然保留喺呢部機', 'Signed out. Data stays on this device'));
 }
 export async function deleteAccount(){
   if (!user || !be) return;
   if (!confirm(L('刪除帳戶會永久刪除雲端上嘅設定、常用地點同通勤紀錄（呢部機嘅資料保留）。確定刪除？', 'Delete your account? Cloud settings, places and history are deleted permanently (this device keeps its copy).'))) return;
-  try { await be.remove(user); user = null; store.del('acctSeen', true); emit('account'); toast(L('帳戶已刪除', 'Account deleted')); }
+  try { await be.remove(user); store.del(WHO, true); store.del('acctSeen', true); setUser(null); toast(L('帳戶已刪除', 'Account deleted')); }
   catch { toast(L('刪除唔到，請再試', 'Could not delete. Please try again')); }
 }
 
@@ -293,8 +316,14 @@ const APPLE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true
 const GOOGLE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.3 7.4 24 12 24z"/><path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.4 0 3.3 2.7 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
 export function accountHtml(){
   if (!enabled()) return '';
+  if (pending()) {
+    const w = store.get(WHO, null) || {}, nm = w.n || w.e || L('你嘅帳戶', 'Your account');
+    return `<div class="acct in">
+    <span class="acct-av" aria-hidden="true">${w.n || w.e ? esc(nm.charAt(0).toUpperCase()) : '·'}</span>
+    <div class="acct-t"><b>${esc(nm)}</b><small>${!w.n && !w.e ? L('檢查緊登入狀態…', 'Checking sign-in…') : failed ? L('已登入 · 暫時連唔到，有網絡會自動同步', 'Signed in · Offline, will sync when connected') : L('已登入 · 連接緊…', 'Signed in · Connecting…')}</small></div></div>`;
+  }
   if (!user) return `<div class="acct">
-    <div class="acct-t"><b>${L('登入帳戶', 'Sign in')}</b><small>${L('換手機、用平板都記住你嘅常用地點、樓層、常用路線同設定。唔登入都照用得。', 'Keep your places, floors, pinned routes and settings across devices. Optional.')}</small></div>
+    <div class="acct-t"><b>${expired ? L('登入過期咗，請再登入一次', 'Your sign-in expired. Please sign in again') : L('登入帳戶', 'Sign in')}</b><small>${expired ? L('你喺呢部機嘅地點同設定仲喺度。', 'Your places and settings are still on this device.') : L('換手機、用平板都記住你嘅常用地點、樓層、常用路線同設定。唔登入都照用得。', 'Keep your places, floors, pinned routes and settings across devices. Optional.')}</small></div>
     ${PROVIDERS?.apple !== false ? `<button class="acct-b apple" type="button" data-acct="apple">${APPLE}<span>${L('用 Apple 登入', 'Sign in with Apple')}</span></button>` : ''}
     ${PROVIDERS?.google !== false ? (useGis()
       ? `<div id="gsiBtn" class="gsi-wrap"></div><button class="acct-b google" id="gsiFallback" type="button" data-acct="google" hidden>${GOOGLE}<span>${L('用 Google 登入', 'Sign in with Google')}</span></button>`

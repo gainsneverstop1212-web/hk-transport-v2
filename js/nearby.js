@@ -1,5 +1,5 @@
 // 港住走 · 附近車站
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, reachMin, goText, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
   stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo, isSpecialSvc} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {on, holding, setHere, startGps, stopGps, gpsOn, attachPicker, starBtn, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
@@ -9,8 +9,10 @@ import {startTrip} from './trip.js';
 
 const RADII = ['auto', 30, 100, 300, 500];
 const WIDE = matchMedia('(min-width:1000px)');      // 電腦版：地圖長開喺右邊
-let maxGroups = 14, showAll = false;                // 首頁只列最近 3 個站，撳「睇全部」先攤開
-const FEW = 3, FEW_ROWS = 5;
+let maxGroups = 14, showAll = false, lastMode = '';                // 首頁只列最近 3 個站，撳「睇全部」先攤開
+const FEW = 3, FEW_ROWS = 3;
+const ASK = () => L('撳「定位」，就見到附近幾時有車到', 'Tap Locate to see what’s coming near you');
+const MAP_IC = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.500 6 2.500 6-2.500V18l-6 2.500L9 18l-6 2.500zM9 3.500V18M15 6v14.500" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>', LIST_IC = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 const PRESETS = [['HUH', '紅磡', 'Hung Hom'], ['MOK', '旺角', 'Mong Kok'], ['CEN', '中環', 'Central'], ['CAB', '銅鑼灣', 'Causeway Bay'], ['SHT', '沙田', 'Sha Tin'], ['TUM', '屯門', 'Tuen Mun'], ['TUC', '東涌', 'Tung Chung']];
 const NEAR_MODES = [['all', '全部', 'All'], ['mtr', '港鐵', 'MTR'], ['bus', '巴士', 'Bus'], ['gmb', '小巴', 'Minibus'], ['lrt', '輕鐵', 'Light Rail'], ['ferry', '渡輪', 'Ferry']];
 let hiddenN = 0, lastView = '', groups = [], effR = 30, note = '', lastFetch = 0, cyc = 0, mode = store.get('nearMode', 'list'), map = null, rowsById = new Map(), panned = false, viewAt = null, viewR = null, filtMode = 'all', filtQ = '';
@@ -21,23 +23,22 @@ export function initNearby(){
   <div class="near-grid"><div class="wrap near-main"><div id="today"><div id="home"></div><section id="hFav" hidden></section><div id="hMore"></div></div>
   <section class="where">
     <div class="loc">
-      <div class="loc-txt"><p class="lbl">${L('附近車站', 'Stops near')}</p><p class="loc-name" id="locName">${L('未定位', 'No location')}</p><p class="loc-sub" id="locSub">${L('撳「定位」用你嘅位置，或者揀一個地點', 'Tap Locate, or pick a place')}</p></div>
+      <div class="loc-txt"><h2 class="loc-name" id="locName">${L('附近有咩車？', 'What’s nearby?')}</h2><p class="loc-sub" id="locSub">${ASK()}</p></div>
+      <button class="round" id="nqBtn" type="button" aria-expanded="false" aria-label="${L('搜尋車站或地方', 'Search a stop or place')}">${icon.search}</button>
+      <button class="round" id="modeBtn" type="button"></button>
       <button class="btn-y" id="gpsBtn" type="button" aria-label="${L('定位', 'Locate')}">${icon.gps}<span>${L('定位', 'Locate')}</span></button>
     </div>
-    <div class="srow">
-      <div class="search">${icon.search}<input id="nq" type="search" placeholder="${L('搜尋車站或地方', 'Stop or place')}" autocomplete="off" enterkeyhint="search" aria-label="${L('搜尋車站或地方，例如：理工大學', 'Stop or place')}"><div class="results" id="nres" role="listbox"></div></div>
-      <div class="seg icons" id="modeSeg" role="group" aria-label="${L('顯示方式', 'View')}">
-        <button type="button" data-m="list" aria-label="${L('列表', 'List')}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13" stroke="currentColor" stroke-width="2.4"/><circle cx="4" cy="6" r="1.7" fill="currentColor"/><circle cx="4" cy="12" r="1.7" fill="currentColor"/><circle cx="4" cy="18" r="1.7" fill="currentColor"/></svg></button><button type="button" data-m="map" aria-label="${L('地圖', 'Map')}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>
-      </div>
-    </div>
+    <div class="srow"><div class="search">${icon.search}<input id="nq" type="search" placeholder="${L('搜尋車站或地方', 'Stop or place')}" autocomplete="off" enterkeyhint="search" aria-label="${L('搜尋車站或地方，例如：理工大學', 'Stop or place')}"><div class="results" id="nres" role="listbox"></div></div></div>
     <div class="chips" id="chips"></div>
   </section>
   <div id="nstatus"></div><div id="nfilt" class="nfilt" hidden><div class="chips" id="nfChips"></div><button class="round" id="nfBtn" type="button" aria-expanded="false" aria-label="${L('篩選路線或者目的地', 'Filter by route or destination')}">${icon.search}</button><div class="nf-q" id="nfBox" hidden><input id="nfq" type="search" autocomplete="off" placeholder="${L('篩路線、目的地', 'Filter route or place')}" aria-label="${L('篩選附近路線', 'Filter nearby routes')}"></div></div><div id="board" class="board"></div></div>
   <div class="near-side"><div class="wrap"><div id="nmap" class="bigmap" hidden></div></div></div></div>`;
 
   $('gpsBtn').onclick = () => startGps(true);
-  // 已經定位：常用地區收埋，撳搜尋先出返嚟
-  $('nq').addEventListener('focus', () => v.querySelector('.where').classList.add('pick'));
+  // 已經定位：搜尋格同常用地區收埋，撳放大鏡先出返嚟
+  const pick = on => { v.querySelector('.where').classList.toggle('pick', on); $('nqBtn').setAttribute('aria-expanded', String(on)); };
+  $('nq').addEventListener('focus', () => pick(true));
+  $('nqBtn').onclick = () => { const on = !v.querySelector('.where').classList.contains('pick'); pick(on); if (on) $('nq').focus(); };
   WIDE.addEventListener?.('change', () => render());
   attachPicker($('nq'), $('nres'), p => { stopGps(); setHere({...p, mode: 'manual'}); }, {places: true, saved: true});
   $('chips').innerHTML = PRESETS.filter(([c]) => S.DB.stopList[c]).map(([c, zh, en]) => `<button class="chip" type="button" data-c="${c}">${L(zh, en)}</button>`).join('');
@@ -47,9 +48,9 @@ export function initNearby(){
   $('nstatus').addEventListener('click', e => {
     const b = e.target.closest('[data-fix]'); if (!b) return;
     if (b.dataset.fix === 'map') { mode = 'map'; store.set('nearMode', mode); paintCtrl(); render(); toast(L('喺地圖撳一下你所在嘅位置', 'Tap where you are on the map')); }
-    else { $('nq').focus(); }
+    else $('nqBtn').click();
   });
-  $('modeSeg').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; mode = b.dataset.m; store.set('nearMode', mode); paintCtrl(); render(); };
+  $('modeBtn').onclick = () => { mode = mode === 'map' ? 'list' : 'map'; store.set('nearMode', mode); paintCtrl(); render(); };
   $('nfChips').onclick = e => { const b = e.target.closest('[data-nf]'); if (!b) return; filtMode = b.dataset.nf; render(); refresh(groups.some(g => !g.loaded)); };
   $('nfBtn').onclick = () => { const b = $('nfBox'), on = b.hidden; b.hidden = !on; $('nfBtn').setAttribute('aria-expanded', String(on)); if (on) $('nfq').focus(); else if (filtQ) { filtQ = ''; $('nfq').value = ''; render(); } };
   $('nfq').oninput = e => { const first = !filtQ; filtQ = e.target.value.trim().toLowerCase(); render(); if (first && filtQ) refresh(groups.some(g => !g.loaded)); };
@@ -63,7 +64,7 @@ export function initNearby(){
   $('board').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-row]')) { e.preventDefault(); onBoardClick(e); } });
   paintCtrl();
 
-  on('here', p => { v.querySelector('.where').classList.remove('pick'); maxGroups = 14; paintLoc(); makeGroups(); });
+  on('here', p => { if (p.mode !== 'gps' || (lastMode !== 'gps' && document.activeElement !== $('nq'))) pick(false); lastMode = p.mode; maxGroups = 14; paintLoc(); makeGroups(); });
   on('places', () => render());
   on('acc', paintLoc);
   on('gps', st => {
@@ -77,7 +78,7 @@ export function initNearby(){
       if (S.here) paintLoc();
       else $('locSub').textContent = store.get('gpsDenied', false)
         ? L('冇定位權限 · 可以搜尋或者揀一個地點（要用定位就喺手機設定開返瀏覽器位置權限）', 'No location permission · search or pick a place')
-        : L('撳「定位」用你嘅位置，或者揀一個地點', 'Tap Locate, or pick a place');
+        : ASK();
     }
     if (st === 'denied') toast(L('你冇俾定位權限，可以用搜尋或者揀地點。', 'Location permission denied. Search or pick a place.'));
     if (st === 'error') toast(L('暫時攞唔到位置', 'Could not get location'));
@@ -92,14 +93,14 @@ export function initNearby(){
 }
 
 function paintCtrl(){
-  for (const b of $('modeSeg').children) b.setAttribute('aria-pressed', String(mode === b.dataset.m));
+  const m = mode === 'map', b = $('modeBtn'); b.innerHTML = m ? LIST_IC : MAP_IC; b.setAttribute('aria-label', m ? L('顯示列表', 'Show list') : L('顯示地圖', 'Show map'));
 }
 function paintLoc(){
   const h = S.here;
   $('v-near').classList.toggle('located', !!h);
   if (!h) { for (const b of $('chips').children) b.setAttribute('aria-pressed', 'false'); return; }
-  $('locName').textContent = h.label;
-  $('locSub').textContent = h.mode === 'gps' ? L(`即時定位追蹤中 · 誤差約 ±${Math.round(h.acc || 0)} 米`, `Live GPS tracking · ±${Math.round(h.acc || 0)} m`) : L('手動揀選 · 撳「定位」改用你嘅位置', 'Picked manually · tap Locate for GPS');
+  $('locName').textContent = h.mode === 'gps' ? L('附近車站', 'Nearby stops') : L(`${h.label}附近`, `Near ${h.label}`);
+  $('locSub').textContent = [h.mode === 'gps' ? '' : L('撳定位掣返去你嘅位置', 'Tap Locate to use your location'), !lastFetch ? '' : S.online ? L(`${hhmm(lastFetch)} 更新`, `Updated ${hhmm(lastFetch)}`) : L(`離線 · ${S.lastOk ? hhmm(S.lastOk) : '之前'} 嘅資料`, `Offline · data from ${S.lastOk ? hhmm(S.lastOk) : 'earlier'}`)].filter(Boolean).join(' · ') || (groups.length ? L('載入緊班次…', 'Loading arrivals…') : '');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(h.mode === 'manual' && h.label === b.textContent + L('站', ' Stn')));
 }
 
@@ -122,12 +123,12 @@ const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 36
 function makeGroups(){
   if (!S.here) return;
   const want = S.set.radius;
-  let near = [], ladder = want === 'auto' ? [30, 100, 300] : RADII.filter(r => r !== 'auto' && r >= want);
+  let near = [], ladder = want === 'auto' ? [30, 100, 300, 500] : RADII.filter(r => r !== 'auto' && r >= want);
   note = ''; hiddenN = 0;
   for (const r of ladder) {
     near = stopsWithin(S.here, r); effR = r;
     const named = new Set(near.map(s => S.DB.stopList[s.id].name.zh));
-    if (want === 'auto' ? named.size >= 3 : near.length) break;
+    if (want === 'auto' ? named.size >= 3 || (r >= 300 && near.length) : near.length) break;
   }
   
   if (want !== 'auto' && effR > want && near.length) note = L(`${want} 米內冇車站，已擴大到 ${effR} 米`, `No stops within ${want} m, widened to ${effR} m`);
@@ -155,6 +156,7 @@ function makeGroups(){
       if (!row) { row = {kind: 'bus', key: e.key, co: e.co, cos: new Set(), route: r.route, dest: r.dest, etas: [], note: '', srcs: []}; g.rows.set(rk, row); }
       row.cos.add(e.co);
       // 要連 key 一齊比較：小巴 43 正常班次同早上班次喺同一個站（同一個 stop id），漏咗就睇唔到早上班次嘅到站時間
+      row.d = Math.min(row.d ?? Infinity, dist(S.here, stopLoc(id)));      // 同名但唔同位置嘅站牌：跟返呢條路線嗰支計
       if (!row.srcs.some(x => x.co === e.co && x.stop === id && x.key === e.key)) row.srcs.push({co: e.co, stop: id, seq: e.seq, key: e.key});
       // 撳入路線詳情時打開正常班次，唔好打開咗特別班
       if (isSpecialSvc(S.DB.routeList[row.key]) && !isSpecialSvc(r)) row.key = e.key;
@@ -210,8 +212,7 @@ async function refresh(force){
 
 /* ---------- 顯示 ---------- */
 const live = r => r.etas.filter(e => mins(e.t) >= 0);
-// 由而家位置去到個站要幾耐；已經企喺站度就唔使計
-const needMin = g => S.here?.mode === 'gps' && g.d <= 35 && (S.here.acc || 99) <= 40 ? 0 : g.walk + doorMin(S.here);
+const needMin = (g, row) => reachMin(row?.d ?? g.d);
 // 大字係趕得切嗰班；趕唔切嘅縮細、劃線
 function etaCell(row, key, need = 0){
   const list = live(row);
@@ -232,11 +233,11 @@ function etaCell(row, key, need = 0){
 }
 function advice(row, need){
   const list = live(row);
-  if (!need || !list.length || mins(list[0].t) >= 60) return '';
+  if (!list.length || mins(list[0].t) >= 60) return '';
   const ok = list.find(e => mins(e.t) >= need);
   if (!ok) return `<span class="adv est">${L(`去到要 ${need} 分鐘，趕唔切`, `${need} min away, can’t make it`)}</span>`;
-  const left = mins(ok.t) - need;
-  return `<span class="adv go">${left <= 0 ? L('而家出門', 'Leave now') : L(`${left} 分鐘後出門`, `Leave in ${left} min`)}</span>`;
+  // 喺街唔使講幾時出門：一行淨係得一個時間，即係架車幾時到
+  return doorMin(S.here) ? `<span class="adv go">${goText(mins(ok.t) - need)}</span>` : '';
 }
 function rowHtml(g, row){
   let rt, sub, fid, label;
@@ -255,7 +256,7 @@ function rowHtml(g, row){
   }
   rowsById.set(fid, {g, row});
   const dest = row.kind === 'mtr' ? (row.dest ? stopName(row.dest) : lineName(row.line)) : nm(row.dest) || L('輕鐵', 'Light Rail');
-  const need = needMin(g), l0 = live(row).find(e => mins(e.t) >= need) || live(row)[0], m0 = l0 ? mins(l0.t) : null;
+  const need = needMin(g, row), l0 = live(row).find(e => mins(e.t) >= need) || live(row)[0], m0 = l0 ? mins(l0.t) : null;
   const etaTxt = l0 ? (m0 <= 0 ? L('即將到站', 'arriving now') : m0 >= 60 ? L(`${hhmm(l0.t)} 到`, `due ${hhmm(l0.t)}`) : L(`${m0} 分鐘後到`, `in ${m0} minutes`)) : (row.note || L('暫無班次', 'no service'));
   return `<div class="row${isFav(fid) ? ' fav' : ''}${row.stale ? ' stale' : ''}" data-row="${esc(fid)}" tabindex="0" role="button" aria-label="${esc(label + ' ' + L('往', 'to') + ' ' + dest + '，' + etaTxt)}">
     ${rt}<div class="dst"><b>${destHtml(dest)}</b><small>${sub}</small></div>
@@ -291,6 +292,8 @@ function paintNearFilter(){
     }
   }
   if (!avail.has(filtMode)) filtMode = 'all';
+  box.classList.toggle('lite', !showAll && !filtQ);
+  if (avail.size < 3 && !showAll) { box.hidden = true; filtMode = 'all'; return; }      // 得一種車就唔使篩
   $('nfChips').innerHTML = NEAR_MODES.filter(([k]) => avail.has(k)).map(([k, zh, en]) => `<button class="chip sm" type="button" data-nf="${k}" aria-pressed="${filtMode === k}">${L(zh, en)}</button>`).join('');
 }
 function groupHtml(g, i){
@@ -317,18 +320,24 @@ function groupHtml(g, i){
     return `<details class="stop compact" aria-label="${esc(nm(g.name))}"><summary>${head}<p class="idle-line">${L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)}</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;
   }
   // 一個站太多路線：先列頭幾條，其餘撳開先睇
-  const cut = !showAll && !filt && lv.length > FEW_ROWS + 2 ? FEW_ROWS : lv.length;
+  const cut = !showAll && !filt && lv.length > FEW_ROWS + 1 ? FEW_ROWS : lv.length;
   // 揀最快趕得切嗰幾條（揀定就唔再變，免得撳緊跳位），常用路線一定喺度
-  if (cut < lv.length && !(g.top && lv.filter(r => g.top.has(fid(r))).length >= 3)) {
-    const nd = needMin(g), soon = r => (live(r).find(e => mins(e.t) >= nd)?.t ?? Infinity);
+  if (cut < lv.length && !(g.top && lv.filter(r => g.top.has(fid(r))).length >= Math.min(cut, 3))) {
+    const soon = r => { const nd = needMin(g, r); return live(r).find(e => mins(e.t) >= nd)?.t ?? Infinity; };
     g.top = new Set([...lv].sort((a, b) => isFav(fid(b)) - isFav(fid(a)) || soon(a) - soon(b)).slice(0, cut).map(fid));
   }
   const inTop = r => cut === lv.length || g.top.has(fid(r)) || isFav(fid(r)), head5 = lv.filter(inTop), rest = lv.filter(r => !inTop(r));
   const body = !g.loaded ? '<div class="skel"></div><div class="skel"></div>'
-    : head5.map(r => rowHtml(g, r)).join('') + (rest.length ? `<details class="more" data-k="r"><summary>${L(`仲有 ${rest.length} 條路線`, `${rest.length} more routes`)}${icon.down}</summary>${rest.map(r => rowHtml(g, r)).join('')}</details>` : '') + (idle.length ? `<details class="more"><summary>${L(`另外 ${idle.length} 條路線暫無班次`, `${idle.length} more routes with no departures`)}</summary>${idle.map(r => rowHtml(g, r)).join('')}</details>` : '');
+    : head5.map(r => rowHtml(g, r)).join('') + (rest.length ? `<details class="more" data-k="r"><summary>${L(`仲有 ${rest.length} 條路線`, `${rest.length} more routes`)}${icon.down}</summary>${rest.map(r => rowHtml(g, r)).join('')}</details>` : '') + (idle.length && (showAll || filt) ? `<details class="more"><summary>${L(`另外 ${idle.length} 條路線暫無班次`, `${idle.length} more routes with no departures`)}</summary>${idle.map(r => rowHtml(g, r)).join('')}</details>` : '');
   return `<section class="stop" id="g${i}" aria-label="${esc(nm(g.name))}">${head}${body}</section>`;
 }
 const dk = d => d.classList.contains('compact') ? '#c' : d.dataset.k ? '#' + d.dataset.k : '';
+// 郊區 500 米內冇車站：講最近嗰個喺邊，唔好淨係話冇
+function farStop(){
+  const s = stopsWithin(S.here, 5000)[0]; if (!s) return L('5 公里內都冇車站，可以搜尋另一個地方。', 'No stops within 5 km. Try searching another place.');
+  const n = esc(nm(S.DB.stopList[s.id].name)), km = s.d < 1000 ? L(`${Math.round(s.d / 10) * 10} 米`, `${Math.round(s.d / 10) * 10} m`) : L(`${(s.d / 1000).toFixed(1)} 公里`, `${(s.d / 1000).toFixed(1)} km`);
+  return L(`最近嘅車站係${n}，直線距離約 ${km}。`, `The nearest stop is ${n}, about ${km} away in a straight line.`);
+}
 export function render(){
   const st = $('nstatus'), bd = $('board');
   if (!st || holding(render)) return;
@@ -343,18 +352,17 @@ export function render(){
   rowsById = new Map();
   const n = groups.length;
   const radSel = `<label class="rad"><span class="sr">${L('範圍', 'Radius')}</span><select id="rad">${RADII.map(r => `<option value="${r}"${String(S.set.radius) === String(r) ? ' selected' : ''}>${r === 'auto' ? L('自動範圍', 'Auto') : r + L(' 米', ' m')}</option>`).join('')}</select></label>`;
-  let h = `<div class="status"><div class="st-l"><b>${n ? L(`${effR} 米內 ${n} 個站`, `${n} stops · ${effR} m`) : L(`${effR} 米內冇車站`, `No stops within ${effR} m`)}</b><span>${lastFetch ? (S.online ? hhmm(lastFetch) + L(' 更新', ' update') : L('離線 · 顯示 ', 'Offline · ') + (S.lastOk ? hhmm(S.lastOk) : '') + L(' 嘅資料', ' data')) : ''}</span></div>${radSel}</div>`;
-  if (note) h = h.replace('<span>', `<span class="wide">${esc(note)}</span><span>`);
+  const adv = n && (showAll || String(S.set.radius) !== 'auto');      // 範圍、篩選路線：睇全部車站先需要
+  let h = adv ? `<div class="status"><div class="st-l"><b>${n ? L(`${effR} 米內 ${n} 個站`, `${n} stops · ${effR} m`) : L(`${effR} 米內冇車站`, `No stops within ${effR} m`)}</b>${note ? `<span class="wide">${esc(note)}</span>` : ''}</div>${radSel}</div>` : '';
   if (S.here.mode === 'gps' && S.here.acc > 50) h += `<div class="notice gpsn"><p>${L(`定位誤差 ±${Math.round(S.here.acc)} 米，車站可能唔準`, `Accuracy ±${Math.round(S.here.acc)} m. Stops may be off`)}${S.here.acc > 800 ? `<br><small>${L('誤差咁大，多數係手機冇開「精確位置」：iPhone 去 設定 → 私隱與保安 → 定位服務 → Safari 網站 → 開「精確位置」；Android 去 設定 → 位置 → 開「Google 定位準確度」。', 'This usually means Precise Location is off: iPhone Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.')}</small>` : ''}</p><div><button class="btn-d sm" data-fix="map" type="button">${L('地圖揀位置', 'Pick on map')}</button><button class="btn-d sm" data-fix="search" type="button">${L('搜尋', 'Search')}</button></div></div>`;
   if (mode !== 'map' && n) {
-    // 逐行唔再重複解釋：一句講晒
-    const door = doorMin(S.here), g3 = shownGroups(), rows = g3.flatMap(g => [...g.rows.values(), ...g.dyn].map(r => [g, r]));
-    const missed = rows.some(([g, r]) => { const l = live(r); return l.length > 1 && mins(l[0].t) < needMin(g) && l.some(e => mins(e.t) >= needMin(g)); });
-    const parts = [door ? L(`出門時間已包落樓 ${door} 分鐘`, `Leave times include ${door} min to get downstairs`) : '', missed ? L('劃咗線係趕唔切', 'struck through: too soon to catch') : '', rows.some(([, r]) => live(r)[0]?.sched) ? L('灰色係時間表班次', 'grey: timetable') : ''].filter(Boolean);
+    const door = doorMin(S.here), rows = shownGroups().flatMap(g => [...g.rows.values(), ...g.dyn].map(r => [g, r]));
+    const missed = rows.some(([g, r]) => { const l = live(r), nd = needMin(g, r); return l.length > 1 && mins(l[0].t) < nd && l.some(e => mins(e.t) >= nd); });
+    const parts = [door ? L(`大字係車幾時到；出門時間已包落樓 ${door} 分鐘`, `Big number: when it arrives. Leave times include ${door} min to get downstairs`) : '', missed ? L('劃咗線嗰班趕唔切', 'Struck through: too soon to catch') : ''].filter(Boolean);
     if (parts.length) h += `<p class="legend">${parts.join(L('；', '; '))}</p>`;
   }
   if (document.activeElement?.id !== 'rad') st.innerHTML = h;     // 用家揀緊範圍就唔好重畫
-  paintNearFilter();
+  paintLoc(); paintNearFilter();
   const full = mode === 'map' && !WIDE.matches, showMap = mode === 'map' || WIDE.matches;
   $('nmap').hidden = !showMap;
   // 地圖模式：收埋下面嘅車站列表（撳圖釘先跳去列表），地圖填滿畫面，唔使喺地圖上面碌頁面
@@ -363,7 +371,7 @@ export function render(){
   const cards = shownGroups().map((g, i) => groupHtml(g, i)).filter(Boolean), few = !showAll && !filtering() && groups.length > shownGroups().length;
   bd.innerHTML = cards.length ? cards.join('') + (few ? `<button class="btn-d big" id="allStops" type="button">${L(`睇全部 ${groups.length + hiddenN} 個車站`, `See all ${groups.length + hiddenN} stops`)}</button>` : hiddenN && !filtering() ? `<button class="btn-d big" id="moreStops" type="button">${L(`仲有 ${hiddenN} 個車站，顯示更多`, `${hiddenN} more stops. Show more`)}</button>` : showAll && !filtering() && groups.length > FEW ? `<button class="btn-d big" id="fewStops" type="button">${L('只睇最近 3 個站', 'Nearest 3 stops only')}</button>` : '')
     : filtering() && n ? `<div class="hero"><h1>${L('冇符合篩選嘅路線', 'No matching routes')}</h1><p>${L('附近呢幾個站冇符合條件嘅班次，可以清除篩選或者擴大範圍。', 'None of the nearby stops match your filter.')}</p><button class="btn-d" id="clrNearFilt" type="button">${L('清除篩選', 'Clear filter')}</button></div>`
-    : `<div class="hero"><h1>${L('附近冇車站', 'No stops nearby')}</h1><p>${L('試下揀大啲嘅範圍，或者搜尋另一個地方。', 'Try a larger radius or another place.')}</p></div>`;
+    : `<div class="hero"><h1>${L('附近冇車站', 'No stops nearby')}</h1><p>${farStop()}</p></div>`;
   if (focusKey) { const el = focusKey.startsWith('f:') ? bd.querySelector(`[data-fav="${CSS.escape(focusKey.slice(2))}"]`) : bd.querySelector(`[data-row="${CSS.escape(focusKey.slice(2))}"]`); el?.focus({preventScroll: true}); }
   for (const d of bd.querySelectorAll('details')) if (open.has(d.closest('[aria-label]')?.getAttribute('aria-label') + dk(d))) d.open = true;
 }

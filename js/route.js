@@ -1,5 +1,5 @@
 // 港住走 · 路線搜尋 + 路線詳情
-import {S, $, esc, store, L, nm, now, doorMin, mins, hhmm, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
+import {S, $, esc, store, L, nm, now, doorMin, reachMin, goText, mins, hhmm, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
   dist, walkMin, serviceInfo, stopServiceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin,
   isSpecialSvc, variantNote, routeVariants, gmbDesc} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
@@ -379,8 +379,8 @@ export function openRoute(key, focusStop, extraKeys){
     if (sel < 0) { el.innerHTML = `<p class="nx-s">${L('揀一個站，就見到幾時到。', 'Pick a stop to see arrivals.')}</p><button class="lk" type="button" data-nxlist>${L('揀車站', 'Choose a stop')}${icon.down}</button>`; return; }
     const id = stops[sel], d = S.here ? dist(S.here, stopLoc(id) || S.here) : null, last = sel === stops.length - 1, door = S.here ? doorMin(S.here) : 0;
     // 邊班趕得切：同首頁附近車站用返同一個計法
-    const need = d == null || d >= 3000 || last ? 0 : S.here.mode === 'gps' && d <= 35 ? 0 : walkTo(sel) + door, up = (etas?.list || []).filter(e => mins(e.t) >= 0), ok = up.find(e => mins(e.t) >= need);
-    const adv = !need || !up.length || (ok && mins(ok.t) >= 60) ? '' : ok ? `<p class="nx-go"><b>${mins(ok.t) - need <= 0 ? L('而家出門', 'Leave now') : L(`${mins(ok.t) - need} 分鐘後出門`, `Leave in ${mins(ok.t) - need} min`)}</b>${L(`，趕 ${hhmm(ok.t)} 嗰班`, ` for the ${hhmm(ok.t)}`)}</p>` : `<p class="nx-go">${L(`去到要 ${need} 分鐘，暫時嘅班次趕唔切`, `${need} min away. Too far for these departures`)}</p>`;
+    const need = d == null || d >= 3000 || last ? 0 : reachMin(d), up = (etas?.list || []).filter(e => mins(e.t) >= 0), ok = up.find(e => mins(e.t) >= need);
+    const adv = !need || !up.length || (ok && mins(ok.t) >= 60) ? '' : ok ? `<p class="nx-go"><b>${goText(mins(ok.t) - need)}</b>${L(`，趕 ${hhmm(ok.t)} 嗰班`, ` for the ${hhmm(ok.t)}`)}</p>` : `<p class="nx-go">${L(`去到要 ${need} 分鐘，暫時嘅班次趕唔切`, `${need} min away. Too far for these departures`)}</p>`;
     el.innerHTML = `<div class="nx-h"><div><h2>${esc(stopName(id))}</h2><p>${[sel === nearest && S.here ? L('最近你', 'Nearest to you') : '', d != null && d < 3000 ? (door ? L(`落樓 ${door} + 行 ${walkTo(sel)} 分鐘`, `${door} min lift + ${walkTo(sel)} min walk`) : L(`行 ${walkTo(sel)} 分鐘`, `${walkTo(sel)} min walk`)) : ''].filter(Boolean).join(' · ')}</p></div>${last ? '' : starBtn(favSpec(id, sel).fid, r.route + ' ' + stopName(id))}</div>
       <div class="st-etas">${last ? `<span class="none">${L('呢度係總站，揀返之前嘅站上車', 'Last stop. Pick an earlier one to board')}</span>` : etaHtml()}</div>${adv}
       <div class="links"><button class="lk" type="button" data-nxlist>${L('轉第二個站', 'Another stop')}${icon.down}</button>${last ? '' : `<button class="lk" type="button" data-nxgo>${L('出門倒數', 'Countdown')}${icon.chev}</button>`}</div>`;

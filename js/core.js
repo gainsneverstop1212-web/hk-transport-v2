@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 53;
+export const APP_VER = 55;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -298,23 +298,26 @@ export function mtrTip(sta){
 }
 export const isAirportBus = r => !!r && /^(?:A|NA)\d/.test(r.route || '') && r.co?.some(c => c === 'ctb' || c === 'kmb' || c === 'nlb');
 // 出門要幾耐（分鐘）同原因。由車站／港鐵站出發 = 0
+// 手機定位：只有喺已儲存嘅地點附近（屋企、公司…）先當人喺樓上；喺街就唔加落樓時間
+const isGpsPt = p => p.mode === 'gps' || (p.here && S.here?.mode === 'gps') || /^(你嘅位置|而家位置|Your location|Current location)$/.test(p.label || '');
+const nearSaved = p => { const P = S.places || {}, r = 120 + (p.mode === 'gps' ? Math.min(60, (p.acc || 0) / 2) : 0); return [P.home, P.work, ...(P.custom || [])].filter(x => x && x.lat != null && dist(x, p) < r); };
 let doorMemo = {k: '', t: 0, v: null};
 export function doorInfo(from, t = now()){
   if (!from || from.kind === 'stop' || from.noDoor) return {min: 0, why: ''};
-  const peak = isLiftPeak(t), k = [peak, from.lat, from.lng, from.label, from.mode, from.here, S.set.doorMode, S.set.door, JSON.stringify([S.places?.home, S.places?.work, S.places?.custom])].join('|');
+  const peak = isLiftPeak(t), k = [peak, from.lat, from.lng, from.label, from.mode, from.here, Math.round((from.acc || 0) / 20), S.set.doorMode, S.set.door, JSON.stringify([S.places?.home, S.places?.work, S.places?.custom])].join('|');
   if (doorMemo.k === k && Date.now() - doorMemo.t < 5000) return doorMemo.v;
   const v = doorCalc(from, peak);
   doorMemo = {k, t: Date.now(), v};
   return v;
 }
 function doorCalc(from, peak){
-  const gps = from.mode === 'gps' || (from.here && S.here?.mode === 'gps');
+  const gps = isGpsPt(from), mine = nearSaved(from);
   const name = gps ? '' : (from.label || '') + ' ' + (from.name?.zh || '') + ' ' + (from.name?.en || '');
   if (STATION.test(name)) return {min: 0, why: ''};
+  if (gps && !mine.length && (S.set.doorMode !== 'manual' || S.places?.home || S.places?.work || S.places?.custom?.length)) return {min: 0, why: ''};
   if (S.set.doorMode === 'manual') return {min: S.set.door ?? 3, why: L('你嘅設定', 'your setting')};
   // 屋企、公司、常用地點填咗樓層：用樓層計（最準）
-  const P = S.places || {};
-  for (const p of [P.home, P.work, ...(P.custom || [])]) if (p && p.floor != null && p.floor !== '' && p.lat != null && dist(p, from) < 120) return liftTime(p.floor, p.lift, peak);
+  for (const p of mine) if (p.floor != null && p.floor !== '') return liftTime(p.floor, p.lift, peak);
   // 地方名：村屋低矮、屋苑大廈高
   if (OUTDOOR.test(name)) return {min: 0, why: L('戶外地方', 'outdoors')};
   if (LOW.test(name)) return {min: 1, why: L('村屋／低矮樓宇', 'low-rise / village house')};
@@ -326,6 +329,10 @@ function doorCalc(from, peak){
   return {min: 1, why: L('低密度地區，多數唔使搭𨋢', 'low-density area, usually no lift')};
 }
 export const doorMin = from => doorInfo(from).min;
+// 由而家位置去到一個站要幾多分鐘（落樓＋行路）；人已經企喺站度就係 0。附近、常用路線、路線頁全部用呢個
+export const reachMin = d => { const h = S.here, door = doorMin(h); return !door && h?.mode === 'gps' && d <= 35 && (h.acc || 99) <= 40 ? 0 : walkMin(d) + door; };
+// 喺屋企／公司講「出門」，喺街就講「行過去」
+export const goText = left => doorMin(S.here) ? (left <= 0 ? L('而家出門', 'Leave now') : L(`${left} 分鐘後出門`, `Leave in ${left} min`)) : left <= 0 ? L('而家行過去', 'Walk there now') : L(`${left} 分鐘後行過去`, `Walk there in ${left} min`);
 export const inHK = p => p.lat > HK.s && p.lat < HK.n && p.lng > HK.w && p.lng < HK.e;
 export const stopLoc = id => S.DB.stopList[id]?.location;
 export const stopName = id => nm(S.DB.stopList[id]?.name);
