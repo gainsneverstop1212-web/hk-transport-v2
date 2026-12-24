@@ -10,15 +10,13 @@
 <meta name="apple-mobile-web-app-title" content="港住走">
 <meta name="description" content="香港巴士、小巴、港鐵、輕鐵實時到站、路線搜尋、轉車規劃同出門倒數">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=53">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=53">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=53">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- 字體唔可以阻住開 app：media="print" 令瀏覽器唔使等佢，載入好先套用 -->
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<!-- 招牌字：只下載「港住走 RushingHK」呢幾個字（幾 KB） -->
-<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Kaushan+Script&amp;text=%E6%B8%AF%E4%BD%8F%E8%B5%B0RushingHK&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <script>/* 畫面未畫之前定好深淺色，唔會閃一下 */(function(){var t='auto';try{t=(JSON.parse(localStorage.getItem('hkgo:settings'))||{}).theme||'auto'}catch(e){}var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0a0a0b':'#f4f4f2'})()</script>
 <link rel="stylesheet" href="css/app.css">
 <title>港住走 · 香港巴士港鐵出門倒數</title>
@@ -27,11 +25,7 @@
 <header class="sign">
   <div class="wrap">
     <p class="brand" id="brand" role="img" aria-label="港住走 Rushing HK">
-      <span class="logo" aria-hidden="true">
-        <svg class="logo-bg" viewBox="0 0 132 52" preserveAspectRatio="none"><path class="logo-red" d="M2 15 9 11 16 13 12 42 4 45 0 38z"/><path class="logo-ink" d="M9 9 30 6 62 7 96 3 124 2 131 8 127 17 129 26 124 37 126 44 98 46 64 49 33 48 6 50 3 42 7 33 4 22 8 15z"/><path class="logo-swipe" d="M52 33.5 129 28.5 127 31 54 35.5z"/></svg>
-        <span class="logo-zh"><b>港</b><i>住走</i></span>
-        <span class="logo-en">Rushing <i>HK</i></span>
-      </span>
+      <span class="logo" aria-hidden="true"><span class="lg-t"><i>港</i><i>住</i><i>走</i></span><span class="lg-e">Rushing<br>HK</span></span>
     </p>
     <div class="clock" id="clock" role="img" aria-label="現在時間"></div>
     <button class="round lang" id="langBtn" type="button">EN</button>
