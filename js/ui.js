@@ -35,7 +35,7 @@ window.addEventListener('pageshow', () => { leaving = false; });
 let watchId = null, roughT = null, retryT = null, guardT = null, lastFix = 0, gpsWant = false;
 export function setHere(p){
   S.here = p;
-  if (p.mode === 'manual') store.set('place', {lat: p.lat, lng: p.lng, label: p.label, kind: p.kind || null, noDoor: !!p.noDoor});
+  if (p.mode === 'manual') store.set('place', {lat: p.lat, lng: p.lng, label: p.label, kind: p.kind || null, noDoor: !!p.noDoor, at: Date.now()});
   else if (p.mode === 'gps') store.set('lastGps', {lat: p.lat, lng: p.lng, acc: p.acc, at: p.at});
   emit('here', p);
 }
@@ -128,7 +128,9 @@ export function startGps(force = false, auto = false){
   }, 20000);
 }
 // 手機解鎖、切返嚟 app 或恢復網絡：如果開緊長期定位，自動重連並即刻刷新位置
+export const oldPick = () => !!store.get('gpsUsed', false) && !store.get('gpsDenied', false) && Date.now() - (store.get('place', null)?.at || 0) > 30 * 60000;
 function resumeGps(){
+  if (!gpsWant && !document.hidden && S.here?.mode === 'manual' && oldPick()) { startGps(false, true); return; }
   if (!gpsWant || document.hidden) return;
   if (watchId == null || Date.now() - lastFix > 15000) startGps(true);
 }
@@ -405,7 +407,8 @@ function mergeEstates(q, osm, als){
     if (list.length < 2) { rest.push(...list); continue; }
     const mid = {lat: list.reduce((a, x) => a + x.lat, 0) / list.length, lng: list.reduce((a, x) => a + x.lng, 0) / list.length};
     const c = list.reduce((a, b) => dist(mid, b) < dist(mid, a) ? b : a), est = c.est;
-    out.push({kind: 'place', src: 'als', rank: Math.min(...list.map(y => y.rank)), langOnly: c.langOnly, name: {zh: est.zh || est.en, en: est.en || est.zh}, sub: {zh: ['屋苑', c.dist?.zh].filter(Boolean).join(' · '), en: ['Estate', c.dist?.en].filter(Boolean).join(' · ')}, lat: c.lat, lng: c.lng, blocks: list, estKey: k});
+    const home = !/醫院|大學|學院|學校|書院|中學|小學|廣場|商場|機場|工業|貨|酒店|會展|中心$|hospital|university|college|school|plaza|mall|airport|industrial|hotel|centre$/i.test(est.zh || est.en || '');       // 醫院、大學都有好多座，但唔係屋苑
+    out.push({kind: 'place', src: 'als', rank: Math.min(...list.map(y => y.rank)), langOnly: c.langOnly, name: {zh: est.zh || est.en, en: est.en || est.zh}, sub: {zh: [home ? '屋苑' : '多座大廈', c.dist?.zh].filter(Boolean).join(' · '), en: [home ? 'Estate' : 'Several buildings', c.dist?.en].filter(Boolean).join(' · ')}, lat: c.lat, lng: c.lng, blocks: list, estKey: k});
   }
   const same = o => out.find(e => (norm(o.name.zh) === e.estKey || norm(o.name.en) === norm(e.name.en)) && dist(o, e) < 1000);
   return [...out, ...osm.filter(o => !same(o)), ...rest.filter(o => !same(o))];

@@ -36,10 +36,11 @@ export function initNearby(){
   <div class="near-side"><div class="wrap"><div id="nmap" class="bigmap" hidden></div></div></div></div>`;
 
   $('gpsBtn').onclick = () => startGps(true);
+  $('locSub').onclick = e => { if (e.target.closest('.loc-back')) startGps(true); };
   // 已經定位：搜尋格同常用地區收埋，撳放大鏡先出返嚟
-  const pick = on => { v.querySelector('.where').classList.toggle('pick', on); $('nqBtn').setAttribute('aria-expanded', String(on)); };
+  const pick = on => { v.querySelector('.where').classList.toggle('seek', on); $('nqBtn').setAttribute('aria-expanded', String(on)); $('nqBtn').innerHTML = on ? icon.x : icon.search; };
   $('nq').addEventListener('focus', () => pick(true));
-  $('nqBtn').onclick = () => { const on = !v.querySelector('.where').classList.contains('pick'); pick(on); if (on) $('nq').focus(); };
+  $('nqBtn').onclick = () => { const on = !v.querySelector('.where').classList.contains('seek'); pick(on); if (on) $('nq').focus(); };
   WIDE.addEventListener?.('change', () => render());
   attachPicker($('nq'), $('nres'), p => { stopGps(); setHere({...p, mode: 'manual'}); }, {places: true, saved: true});
   $('chips').innerHTML = PRESETS.filter(([c]) => S.DB.stopList[c]).map(([c, zh, en]) => `<button class="chip" type="button" data-c="${c}">${L(zh, en)}</button>`).join('');
@@ -101,7 +102,11 @@ function paintLoc(){
   $('v-near').classList.toggle('located', !!h);
   if (!h) { for (const b of $('chips').children) b.setAttribute('aria-pressed', 'false'); return; }
   $('locName').textContent = h.mode === 'gps' ? L('附近車站', 'Nearby stops') : L(`${h.label}附近`, `Near ${h.label}`);
-  $('locSub').textContent = [h.mode === 'gps' ? '' : L('撳定位掣返去你嘅位置', 'Tap Locate to use your location'), !lastFetch ? '' : S.online ? L(`${hhmm(lastFetch)} 更新`, `Updated ${hhmm(lastFetch)}`) : L(`離線 · ${S.lastOk ? hhmm(S.lastOk) : '之前'} 嘅資料`, `Offline · data from ${S.lastOk ? hhmm(S.lastOk) : 'earlier'}`)].filter(Boolean).join(' · ') || (groups.length ? L('載入緊班次…', 'Loading arrivals…') : '');
+  const upd = [!lastFetch ? '' : S.online ? L(`${hhmm(lastFetch)} 更新`, `Updated ${hhmm(lastFetch)}`) : L(`離線 · ${S.lastOk ? hhmm(S.lastOk) : '之前'} 嘅資料`, `Offline · data from ${S.lastOk ? hhmm(S.lastOk) : 'earlier'}`)].filter(Boolean).join(' · ') || (groups.length ? L('載入緊班次…', 'Loading arrivals…') : '');
+  const sub = $('locSub'), back = h.mode !== 'gps';
+  if (!back) sub.textContent = upd;
+  else if (sub.dataset.u !== upd || !sub.querySelector('.loc-back')) sub.innerHTML = `<button class="loc-back" type="button">${icon.gps}${L('返去我嘅位置', 'Back to my location')}</button><br>${esc(upd)}`;
+  sub.dataset.u = upd;
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(h.mode === 'manual' && h.label === b.textContent + L('站', ' Stn')));
 }
 
@@ -260,8 +265,8 @@ function rowHtml(g, row){
   const need = needMin(g, row), l0 = live(row).find(e => mins(e.t) >= need) || live(row)[0], m0 = l0 ? mins(l0.t) : null;
   const etaTxt = l0 ? (m0 <= 0 ? L('即將到站', 'arriving now') : m0 >= 60 ? L(`${hhmm(l0.t)} 到`, `due ${hhmm(l0.t)}`) : L(`${m0} 分鐘後到`, `in ${m0} minutes`)) : (row.note || L('暫無班次', 'no service'));
   return `<div class="row${isFav(fid) ? ' fav' : ''}${row.stale ? ' stale' : ''}" data-row="${esc(fid)}" tabindex="0" role="button" aria-label="${esc(label + ' ' + L('往', 'to') + ' ' + dest + '，' + etaTxt)}">
-    ${rt}<div class="dst"><b>${destHtml(dest)}</b><small>${sub}</small></div>
-    <div class="eta">${etaCell(row, 'e' + fid, need)}</div>${isFav(fid) ? `<span class="star" role="img" aria-label="${L('常用', 'Pinned')}">${icon.star(true)}</span>` : ''}${advice(row, need)}</div>`;
+    ${rt}<div class="dst"><b>${destHtml(dest)}${isFav(fid) ? `<span class="pinned" role="img" aria-label="${L('常用', 'Pinned')}">${icon.star(true)}</span>` : ''}</b><small>${sub}</small></div>
+    <div class="eta">${etaCell(row, 'e' + fid, need)}</div>${advice(row, need)}</div>`;
 }
 function rowMode(r){
   if (r.kind === 'mtr') return 'mtr';

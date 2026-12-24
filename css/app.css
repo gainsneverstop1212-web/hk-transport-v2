@@ -204,6 +204,7 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 .bar.many .ride{min-width:44px;display:block;line-height:44px;text-align:center;text-overflow:ellipsis;padding:0 6px}
 .bar span:first-child{border-radius:22px 10px 10px 22px}.bar span:last-child{border-radius:10px 22px 22px 10px}
 .bar.many span{min-width:40px;font-size:13px;padding:0 3px}
+.bar.many span:empty{min-width:4px;padding:0}
 .bar-n{margin:6px 0 0;font-size:14px;color:var(--mut)}
 .facts1{margin:4px 0 0;font-size:15px;color:var(--mut)}
 .fc{margin:-6px 4px 0;font-size:14px;color:var(--mut)}
@@ -246,10 +247,10 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 #gpsBtn[aria-busy] svg{animation:spin 1.2s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .srow .search{width:100%}
-.located .where:not(.pick) .srow,#v-near:not(.located) :is(#nqBtn,#modeBtn){display:none}
+.located .where:not(.seek) .srow,#v-near:not(.located) :is(#nqBtn,#modeBtn){display:none}
 #nqBtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
 .where .chips{margin-top:12px}
-.located .where:not(.pick) .chips{display:none}
+.located .where:not(.seek) .chips{display:none}
 .status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;font-size:14px;color:var(--mut)}
 .status b{font-weight:500}
 .st-l{display:flex;flex-wrap:wrap;gap:0 10px}
@@ -276,7 +277,10 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 details.compact>summary{list-style:none;cursor:pointer}
 details.compact>summary::-webkit-details-marker{display:none}
 .idle-line{margin:0;padding:0 0 12px 34px;font-size:14px;color:var(--mut)}
-.row{display:grid;grid-template-columns:64px minmax(0,1fr) auto 40px;align-items:center;column-gap:8px;padding:12px 0;min-height:72px;cursor:pointer;border-radius:16px}
+.row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;column-gap:8px;padding:12px 0;min-height:72px;cursor:pointer;border-radius:16px}
+.fav-row:not(.ns){grid-template-columns:64px minmax(0,1fr) auto 40px}
+.stop .row{margin-right:10px}
+.near-main,.near-side{min-width:0;width:100%}
 .row+.row{border-top:1px solid var(--hl);border-radius:0}
 .row.stale{opacity:.6}
 .dst{line-height:1.35}
@@ -284,6 +288,7 @@ details.compact>summary::-webkit-details-marker{display:none}
 .dst small{font-size:13px;color:var(--mut)}
 .adv{display:block;font-size:14px;margin-top:2px}
 .row>.adv{grid-column:2/4}
+.pinned svg{width:14px;height:14px;margin-left:5px;vertical-align:-1px}
 .adv .adv-note{font-size:13px;font-weight:400;color:var(--mut);white-space:nowrap}
 .eta{text-align:right;white-space:nowrap}
 .eta .big{font:600 34px/1 var(--num);font-variant-numeric:tabular-nums}
@@ -492,6 +497,7 @@ body.mapmode .where{padding-top:4px}
 .od{position:relative;display:grid;gap:8px;padding-right:56px;margin-top:8px}
 .od-f{display:flex;align-items:center;gap:12px}
 .od-f .search{flex:1}
+.od .results{left:-24px;right:-56px}
 .od-dot{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 3px var(--mut)}
 .od-dot.d{background:var(--y);box-shadow:0 0 0 3px #1b1b1a}
 .od::before{content:"";position:absolute;left:4.5px;top:34px;height:36px;width:3px;background:var(--well)}
@@ -573,6 +579,8 @@ body.mapmode .where{padding-top:4px}
 .trip-lines .wx{display:flex;margin:6px 0 0;color:var(--ink)}
 .trip-lines b.go{color:var(--ok)}
 .trip-lines b.late{color:var(--late)}
+.trip-links .lk:last-child{min-width:44px;justify-content:flex-end}
+.nx .star{width:44px}
 .trip-links{display:flex;justify-content:space-between;gap:16px;margin-top:6px}
 .trip-note{margin:8px 0 0;font-size:14px;color:var(--mut)}
 .trip .card{margin-top:24px}
@@ -654,7 +662,7 @@ html.kb .sheet-card .kb-hide{display:none}
 .plc,.setl,.favs{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:8px 24px}
 .favs{padding:8px 10px 8px 24px}
 .favs>.hint{padding-right:14px}
-.row.ns{grid-template-columns:64px minmax(0,1fr) auto;padding-right:14px}
+.row.ns{padding-right:14px}
 #setGo{margin-top:20px}
 .plc-r{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--hl)}
 .plc-i{width:28px;flex:none;color:var(--mut);display:grid}
@@ -721,8 +729,8 @@ html.kb .sheet-card .kb-hide{display:none}
 .rp-t b{font:600 18px/1.3 var(--num);color:var(--ink)}
 .page.sub details.more{margin-top:20px}
 .mt-t{margin:8px 0 16px;font-size:34px;line-height:1.2}
-.mt-c{display:flex;flex-wrap:wrap;gap:10px}
-.mt-at{flex:1 1 200px}
+.mt-c{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.mt-at{flex:1 1 200px;display:grid;gap:4px;font-size:14px;color:var(--mut)}
 .mt-at input{width:100%;height:48px;border:0;border-radius:99px;background:var(--well);color:var(--ink);padding:0 18px;font-size:16px}
 .vh2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .mt-c+.wx{margin-top:14px}
@@ -776,7 +784,8 @@ body.bigtext{font-size:calc(16px*var(--zoom,1))}
 body.bigtext .dst b,body.bigtext .st-name,body.bigtext .steps li,body.bigtext .news h3,body.bigtext .lead,body.bigtext .trip-lines p,body.bigtext .btn-y,body.bigtext .btn-d{font-size:calc(17px*var(--zoom,1))}
 body.bigtext .dst small,body.bigtext .adv,body.bigtext .eta small,body.bigtext .opt-m small,body.bigtext .hint,body.bigtext .lbl,body.bigtext .set-s,body.bigtext .status,body.bigtext .line small{font-size:calc(14px*var(--zoom,1))}
 body.bigtext .chip,body.bigtext .seg button{font-size:calc(15px*var(--zoom,1))}
-body.bigtext .row{grid-template-columns:auto minmax(0,1fr) 48px;grid-template-areas:"rt eta star" "dst dst dst" "adv adv adv";row-gap:6px}
+body.bigtext .row{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"rt eta" "dst dst" "adv adv";row-gap:6px}
+body.bigtext .fav-row:not(.ns){grid-template-columns:auto minmax(0,1fr) 48px;grid-template-areas:"rt eta star" "dst dst dst" "adv adv adv"}
 body.bigtext .row>.rt{grid-area:rt}body.bigtext .row>.dst{grid-area:dst}body.bigtext .row>.eta{grid-area:eta}body.bigtext .row>.star{grid-area:star}body.bigtext .row>.adv{grid-area:adv}
 body.bigtext .row .rt,body.bigtext .eta .big{font-size:calc(34px*var(--zoom,1))}
 body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
@@ -789,10 +798,13 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
   .rq-disp .ph{font-size:17px}
   .rq .btn-d.sm{padding:0 12px;font-size:14px}
   .stop{padding-left:16px}
-  .row{grid-template-columns:56px minmax(0,1fr) auto 36px;column-gap:8px}
+  .row{grid-template-columns:56px minmax(0,1fr) auto}
+  .fav-row:not(.ns){grid-template-columns:56px minmax(0,1fr) auto 36px}
   .star{width:36px}
   .rt{font-size:26px}.rt.s4{font-size:22px}
   .eta .big{font-size:30px}
+  /* 轉車多嘅行程橫條：最細手機都要放得落 */
+  .bar.many{gap:2px}.bar.many span:not(:empty){min-width:max-content;font-size:12px;padding:0 3px}.bar.many .ride{min-width:32px;flex-shrink:1;padding:0 3px}
   .info{grid-template-columns:minmax(0,1fr) 96px}
   .seg button{padding:0 10px}
   .opt-h{padding:16px 18px;gap:12px}
@@ -804,7 +816,7 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
   .trip-pill{top:calc(58px + var(--st))}
   #today{padding-top:4px;gap:14px}
   .smart .seg,.segrow{margin-bottom:12px}
-  .smart .seg button{height:36px}
+  .smart .seg button{height:40px}
   .smart .flaps{--fs:84px}
   .smart h1{margin:8px 0 10px}
   .smart h1.say{font-size:34px}
@@ -876,12 +888,15 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
 .lst-t .flaps{width:max-content}
 
 /* v58：減少重複嘅掣 */
-#v-near.located #gpsBtn.tracking{display:none}
-body.mapmode #v-near.located #gpsBtn.tracking{display:grid}
+/* 列表：返去自己位置用標題下面嗰行字；地圖冇嗰行字，先留返粒掣 */
+#v-near.located #gpsBtn{display:none}
+body.mapmode #v-near.located #gpsBtn{display:grid}
+.loc-back{color:var(--ink);font-weight:500;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.loc-back svg{width:18px;height:18px}
+.loc-txt{min-width:0}
 .opts .lk{display:inline-flex;width:auto;margin:4px 0 0;padding:8px 16px;border-radius:20px}
 button.info{width:100%;text-align:left;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px}
 button.info .chev{color:var(--mut);flex:none}
-span.star{opacity:1;color:var(--ink)}
 .nx .btn-y{width:100%;margin-top:14px}
 .sh-sub{margin:20px 0 4px;font-size:15px;font-weight:600}
 .sh-btns .links{padding:0 4px}

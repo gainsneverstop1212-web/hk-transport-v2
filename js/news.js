@@ -50,6 +50,6 @@ function draw(){
   const upd = `<p class="lbl pad">${L('最後檢查 ', 'Checked ')}${hhmm(at)}${keys.length ? ' · ' + L('同你常用路線有關嘅排先', 'news about your pinned routes first') : ''}</p>`;
   $('newsL').innerHTML = list.length ? upd + list.map(x => {
     const lines = x.text.split(/\n+/).map(s => s.trim()).filter(Boolean);
-    return `<article class="news${x.mine ? ' mine' : ''}">${x.mine ? `<p class="news-d">${L('同你常用路線有關', 'About your pinned routes')}</p>` : ''}<h3>${esc(lines[0] || '')}</h3>${lines.length > 1 ? `<details><summary>${L('詳情', 'Details')}</summary>${lines.slice(1).map(s => `<p>${esc(s)}</p>`).join('')}</details>` : ''}</article>`;
+    return `<article class="news${x.mine ? ' mine' : ''}">${x.mine ? `<p class="news-d">${L('同你常用路線有關', 'About your pinned routes')}</p>` : ''}<h3>${esc(lines[0] || '')}</h3>${lines.length > 1 ? `<details><summary aria-label="${esc(L('詳情：', 'Details: ') + (lines[0] || '').slice(0, 40))}">${L('詳情', 'Details')}</summary>${lines.slice(1).map(s => `<p>${esc(s)}</p>`).join('')}</details>` : ''}</article>`;
   }).join('') : `<p class="hint">${q ? L('冇相關消息', 'No matching news') : L('暫時冇特別交通消息', 'No special traffic news right now')}</p>`;
 }

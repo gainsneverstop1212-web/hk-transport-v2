@@ -89,7 +89,7 @@ function draw(){
   <div class="wrap narrow">
     <h1 class="mt-t">${meet.dest ? esc(meet.dest.label) : L('喺邊度等？', 'Where to meet?')}</h1>
     <div class="mt-c"><button class="btn-d" type="button" data-m="dest">${meet.dest ? L('改地點', 'Change place') : L('揀地點', 'Choose place')}</button>
-    <label class="mt-at"><span class="vh2">${L('幾點到', 'Arrive at')}</span><input type="datetime-local" id="mtAt" value="${localDT(meet.at)}" min="${localDT(now())}"></label></div>
+    <label class="mt-at"><span>${L('幾點到', 'Arrive at')}</span><input type="datetime-local" id="mtAt" value="${localDT(meet.at)}" min="${localDT(now())}"></label></div>
     ${next ? `<p class="wx wx-amber"><span>${L('有人趕唔切。', 'Someone can’t make it. ')}<button type="button" class="in" data-m="later" data-t="${next}">${L(`改為 ${hhmm(next)}`, `Move to ${hhmm(next)}`)}</button></span></p>` : ''}
     <section class="card"><ul class="mt-l">${list.map(rowHtml).join('')}</ul><button class="btn-d sm" type="button" data-m="add">${L('加朋友', 'Add a friend')}</button></section>
     ${meet.dest ? `<button class="btn-y big" type="button" data-m="share">${icon.share}<span>${L('分享俾朋友', 'Share')}</span></button>` : ''}

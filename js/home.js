@@ -154,7 +154,7 @@ function bar(o){
   add(m0 - dr, L(`行 ${m0 - dr}`, `Walk ${m0 - dr}`));
   o.legs.forEach((l, i) => {
     const tm = o.times[i];
-    if (i) { const g = Math.round((tm.boardT - o.times[i - 1].alightT) / 60000); add(g, L(`轉 ${g}`, `${g}`)); }
+    if (i) { const g = Math.round((tm.boardT - o.times[i - 1].alightT) / 60000); add(g, o.legs.length > 3 ? '' : L(`轉 ${g}`, `${g}`)); }      // 四程車唔夠位，轉車時間喺詳情睇
     const m = Math.max(1, Math.round((tm.alightT - tm.boardT) / 60000));
     add(m, o.legs.length > 1 ? esc(routeLabel(S.DB.routeList[l.key])) : `<b>${esc(L(routeLabel(S.DB.routeList[l.key]), l.co === 'mtr' ? S.DB.routeList[l.key].route : routeLabel(S.DB.routeList[l.key])))}</b><i>${/\w$/.test(routeLabel(S.DB.routeList[l.key])) ? '· ' : ''}${L(`${m} 分`, `${m} min`)}</i>`, true);
   });
@@ -192,7 +192,7 @@ function paint(t, loading){
   let h = '', big = '', m = '';
   if (!t) {
     // 未設定地點，或者已經喺屋企／公司附近
-    h = allPlaces().length ? `<section class="smart">${targetSeg(null)}<h2>${L('你已經到咗', 'You’re there')}</h2><p class="sm-to">${L('想去第二度，喺上面揀或者用「規劃」。', 'Pick another place above, or use Plan.')}</p></section>`
+    h = allPlaces().length ? `<section class="smart">${targetSeg(null)}<h2>${L('你已經到咗', 'You’re there')}</h2>${places.home && places.work ? `<p class="sm-to">${L('想去第二度，喺上面揀。', 'Pick another place above.')}</p>` : ''}<div class="links">${!places.work ? `<button class="lk" type="button" data-h="set" data-k="work">${L('設定公司／學校', 'Set Work or School')}${icon.chev}</button>` : !places.home ? `<button class="lk" type="button" data-h="set" data-k="home">${L('設定屋企', 'Set Home')}${icon.chev}</button>` : ''}${lk('plan', L('去其他地方', 'Go somewhere else'))}</div></section>`
       : `<section class="card setup"><button class="tool-r" type="button" data-h="set" data-k="home"><span class="plc-i">${icon.home}</span><span class="plc-t"><b>${L('設定屋企', 'Set Home')}</b><small>${L('之後一開就見到幾時要出門', 'Then see when to leave as soon as you open the app')}</small></span>${icon.chev}</button></section>`;      // 新用家：先俾佢睇附近有咩車，設定留喺一行
   } else if (!S.here && !t.from) h = `<section class="smart">${targetSeg(t)}<h2>${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}</h2><p class="sm-to">${L('撳下面「定位」，就計到幾時要出門。', 'Tap Locate below to see when to leave.')}</p></section>`;
   else if (loading && !smart) h = `<section class="smart">${targetSeg(t)}<p class="sm-to">${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}</p><h2>${L('計緊最快路線…', 'Finding the fastest trip…')}</h2></section>`;
@@ -204,7 +204,7 @@ function paint(t, loading){
     // 同一行寫清楚啲資料有幾新，唔會推低下面粒掣
     const pv = smart.prov && !isOff() ? smart.prov : null;
     const age = !pv ? '' : pv.at ? L(`${hhmm(pv.at)} 嘅資料，${pv.fail ? '網絡差，再試緊' : '更新緊…'}`, `from ${hhmm(pv.at)}, ${pv.fail ? 'weak signal, retrying' : 'updating…'}`) : pv.fail ? L('網絡差，暫時按時間表估', 'weak signal, timetable estimate') : L('先按時間表估，更新緊…', 'timetable estimate, updating…');
-    const head = `${targetSeg(t)}${off}${warn ? `<p class="wx wx-red" role="status"><span>${esc(warn)}</span></p>` : ''}${wxLine()}<p class="sm-to">${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}${age ? ` · <span class="prov" role="status">${age}</span>` : hb ? L(`，${hb.wk ? '平日' : '週末'}通常 ${fmtMin(hb.m)} 出門`, `, usually ${fmtMin(hb.m)}`) : ''}</p>`;
+    const head = `${targetSeg(t)}${off}${warn ? `<p class="wx wx-red" role="status"><span>${esc(warn)}</span></p>` : ''}${wxLine()}<p class="sm-to">${S.here?.mode === 'manual' ? L(`由${esc(S.here.label)}去${esc(t.label)}`, `From ${esc(S.here.label)} to ${esc(t.label)}`) : L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}${age ? ` · <span class="prov" role="status">${age}</span>` : hb ? L(`，${hb.wk ? '平日' : '週末'}通常 ${fmtMin(hb.m)} 出門`, `, usually ${fmtMin(hb.m)}`) : ''}</p>`;
     if (!o) h = `<section class="smart">${head}<h2>${L('暫時搵唔到路線', 'No trip found right now')}</h2><div class="links">${lk('more', L('試下其他時間', 'Try another time'))}</div></section>`;
     else if (!o.legs.length) h = `<section class="smart">${head}<h1 class="say">${L(`行 ${o.walk0} 分鐘就到`, `${o.walk0} min walk`)}</h1><p class="lead">${L('咁近唔使搭車。', 'Close enough to walk.')}</p><div class="links">${lk('nav', L('步行導航', 'Directions'))}${lk('more', L('其他方案', 'Other options'))}</div></section>`;
     else {
@@ -248,6 +248,7 @@ function onClick(e){
   else if (a === 'set') pickPlace(b.dataset.k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => setPlace(b.dataset.k, p));
   else if (a === 'opt' && smart) { smart.i = +b.dataset.i; smart.picked = optSig(smart.opts[smart.i]); paint(target()); }
   else if (a === 'go' && smart) startTrip({...toTrip(smart.opts[smart.i], smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
+  else if (a === 'plan') go('plan');
   else if (a === 'meet') openMeet();
   else if (a === 'last') openLast();
   else if (a === 'more' && smart) planTo({...smart.t}, S.here ? {...smart.from, here: true} : smart.from);

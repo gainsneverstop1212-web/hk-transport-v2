@@ -1,6 +1,6 @@
 // 港住走 · 開機
 import {S, $, esc, store, L, toast, APP_VER, loadDb, buildIndex, saveSettings, now, syncClockNow, applyTextSize, applyTheme} from './core.js';
-import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit, placeList} from './ui.js';
+import {go, goBack, isTab, setHere, startGps, gpsOn, on, emit, placeList, oldPick} from './ui.js';
 import {initHome} from './home.js';
 import {initNearby} from './nearby.js';
 import {initRoute} from './route.js';
@@ -78,7 +78,7 @@ async function boot(){
   try { navigator.storage?.persist?.(); } catch {}
   safe('nearby', initNearby); safe('home', initHome); safe('route', initRoute); safe('plan', initPlan); safe('saved', initSaved); safe('news', initNews); safe('trip', initTrip); safe('alerts', initAlerts); safe('push', () => initPush(pushLines));
   // 預設長期開啟實時定位：有上次 GPS 位置先即時顯示，同時背景啟動持續定位（除非用家刻意揀咗手動地點或者拒絕咗權限）
-  const wantGps = store.get('gpsWant', true);
+  const wantGps = store.get('gpsWant', true) || oldPick();      // 手動揀嘅地方只係暫時睇：隔咗半個鐘再開就返去自己位置
   const lastGps = store.get('lastGps', null);
   const saved = store.get('place', null);
   if (wantGps && lastGps) setHere({...lastGps, label: L('你嘅位置', 'Your location'), mode: 'gps'});

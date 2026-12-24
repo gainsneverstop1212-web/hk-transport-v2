@@ -117,11 +117,13 @@ const noTimetable = (r, t, lenient) => {
   return !(day && (lenient || r.co[0] === 'lrtfeeder'));
 };
 const isFuture = t => t - now() > 45 * 60000;            // 遲過 45 分鐘：實時到站用唔到，改用時間表
+const isDark = t => minDay(t) < 360 || minDay(t) >= 1380;
+// 深夜「而家出發」：冇時間表嘅日間線、觀光巴士、馬場線會霸晒候選位，之後先發現冇車，結果一個方案都冇。先唔考慮，真係搵唔到先放寬
 function bannedAt(t, lenient, fut){
   const b = Math.floor(t / 900e3) + (fut ? 'f' : '') + (lenient ? 'l' : '');
   if (!banCache.has(b)) {
     const out = new Set();
-    for (const [key, r] of Object.entries(S.DB.routeList)) if ((!runningAt(r, t) && !runningAt(r, t + 1800e3)) || (fut && noTimetable(r, t, lenient))) out.add(key);
+    for (const [key, r] of Object.entries(S.DB.routeList)) if ((!runningAt(r, t) && !runningAt(r, t + 1800e3)) || ((fut || (isDark(t) && !lenient)) && noTimetable(r, t, lenient))) out.add(key);
     banCache.clear(); banCache.set(b, out);
   }
   return banCache.get(b);
@@ -314,8 +316,10 @@ export function fareGroups(legs){
   return out;
 }
 // 「最早到」：嚴格按到達時間排（顯示出嚟一定由早到遲）；同一分鐘到就有實時到站嘅排先。估算方案會用橙色標明
+// 行路耐過 12 分鐘：唔會單憑早一兩分鐘到就排喺搭車前面
+const feelT = o => Math.floor(o.arriveT / 60000) + (o.walkOnly ? Math.max(0, o.walk0 - 12) / 2 : 0);
 const SORTS = {
-  fast: (a, b) => Math.floor(a.arriveT / 60000) - Math.floor(b.arriveT / 60000) || (!!a.unsure - !!b.unsure) || a.legs.length - b.legs.length,
+  fast: (a, b) => feelT(a) - feelT(b) || (!!a.unsure - !!b.unsure) || a.legs.length - b.legs.length,
   cheap: (a, b) => (a.fareUnknown - b.fareUnknown) || (a.fare - b.fare) || a.arriveT - b.arriveT,
   walk: (a, b) => a.walkSum - b.walkSum || a.arriveT - b.arriveT,
   xfer: (a, b) => a.legs.length - b.legs.length || a.arriveT - b.arriveT
@@ -326,7 +330,7 @@ export async function planTrip(from, to, limit = 6, opt = {}){
   const at0 = opt.arriveBy ? Math.max(now(), opt.arriveBy - 3600e3) : t0;
   const first = await tryPlan(from, to, limit, opt, sort, at0, false);
   // 日頭淨係得冇時間表嘅路線（例如馬灣）：放寬再搵一次，會標明係估算
-  return first.length || !isFuture(opt.arriveBy || at0) ? first : tryPlan(from, to, limit, opt, sort, at0, true);
+  return first.some(o => !o.walkOnly) || !(isFuture(opt.arriveBy || at0) || isDark(at0)) ? first : tryPlan(from, to, limit, opt, sort, at0, true);
 }
 async function tryPlan(from, to, limit, opt, sort, at0, lenient){
   const cands = await staticPlan(from, to, opt.onStep, at0, R_END, lenient, isFuture(opt.arriveBy || at0));

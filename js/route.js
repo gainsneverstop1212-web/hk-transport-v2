@@ -212,7 +212,8 @@ function draw(){
   if (!q) {
     const rawRec = store.get('recentRoutes', []);
     const rec = (Array.isArray(rawRec) ? rawRec : []).filter(k => S.DB.routeList[k]);
-    list.innerHTML = (filt === 'all' ? railShortcuts() : '') + (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.map(k => itemHtml(k)).join('') : `<p class="hint">${L('用下面嘅鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
+    // 日日查同一條線嘅人：最近睇過擺最頂，唔使再打號碼
+    list.innerHTML = (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.slice(0, filt === 'all' ? 4 : 12).map(k => itemHtml(k)).join('') : '') + (filt === 'all' ? railShortcuts() : '') + (rec.length ? '' : `<p class="hint">${L('用下面嘅鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
     return;
   }
   // 次序：號碼完全一樣排先 → 號碼 → 專營巴士（九巴、城巴）先過小巴 → 正常班先過特別班
@@ -311,7 +312,7 @@ function nearStop(x, id){
 }
 export function openRoute(key, focusStop, extraKeys){
   const r = S.DB.routeList[key]; if (!r) return;
-  const rec = (Array.isArray(store.get('recentRoutes', [])) ? store.get('recentRoutes', []) : []).filter(x => x !== key); rec.unshift(key); store.set('recentRoutes', rec.slice(0, 12));
+  const rec = (Array.isArray(store.get('recentRoutes', [])) ? store.get('recentRoutes', []) : []).filter(x => x !== key); rec.unshift(key); store.set('recentRoutes', rec.slice(0, 12)); if (!q) draw();
   const extras = Array.isArray(extraKeys) ? extraKeys.filter(ek => ek && ek !== key && S.DB.routeList[ek]) : [];
   const allCos = [...new Set([...r.co, ...extras.flatMap(ek => S.DB.routeList[ek].co || [])])];
   const co = r.co.find(c => r.stops[c]?.length) || r.co[0], stops = r.stops[co];
