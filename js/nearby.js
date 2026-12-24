@@ -6,6 +6,7 @@ import {on, holding, setHere, startGps, stopGps, gpsOn, attachPicker, starBtn, t
 import {makeMap, pin, youIcon} from './map.js';
 import {openRoute} from './route.js';
 import {startTrip} from './trip.js';
+import {exitNear, exitTxt} from './exits.js';
 
 const RADII = ['auto', 30, 100, 300, 500];
 const WIDE = matchMedia('(min-width:1000px)');      // 電腦版：地圖長開喺右邊
@@ -64,6 +65,7 @@ export function initNearby(){
   $('board').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-row]')) { e.preventDefault(); onBoardClick(e); } });
   paintCtrl();
 
+  on('exits', render);
   on('here', p => { if (p.mode !== 'gps' || (lastMode !== 'gps' && document.activeElement !== $('nq'))) pick(false); lastMode = p.mode; maxGroups = 14; paintLoc(); makeGroups(); });
   on('places', () => render());
   on('acc', paintLoc);
@@ -313,8 +315,8 @@ function groupHtml(g, i){
   const destOf = r => r.kind === 'mtr' ? (r.dest || '') : nm(r.dest) || '';
   all.sort((a, b) => (isFav(fid(b)) - isFav(fid(a))) || (kindOrd(a) - kindOrd(b)) || String(a.route || a.line || '').localeCompare(String(b.route || b.line || ''), 'en', {numeric: true}) || destOf(a).localeCompare(destOf(b), 'zh-HK'));
   const lv = all.filter(r => has(r) || isFav(fid(r))), idle = all.filter(r => !has(r) && !isFav(fid(r)));
-  const dm = Math.round(g.d);
-  const head = `<div class="stop-h"><span class="num">${i + 1}</span><div class="stop-t"><h2>${esc(nm(g.name))}</h2><p>${[...g.cos].map(coTag).join(' ')}${g.heading != null ? ` <span class="dir">${icon.arrow(g.heading)}${L(`往${compass(g.heading)}行`, `heading ${compass(g.heading)}`)}</span>` : ''}</p></div>
+  const dm = Math.round(g.d), sta = g.cos.has('mtr') && g.stops.find(id => (S.IDX.get(id) || []).some(e => e.co === 'mtr')), ent = sta && S.here ? exitNear(sta, S.here, S.here.mode === 'gps') : null;
+  const head = `<div class="stop-h"><span class="num">${i + 1}</span><div class="stop-t"><h2>${esc(nm(g.name))}</h2><p>${[...g.cos].map(coTag).join(' ')}${g.heading != null ? ` <span class="dir">${icon.arrow(g.heading)}${L(`往${compass(g.heading)}行`, `heading ${compass(g.heading)}`)}</span>` : ''}</p>${ent && ent.d < 600 ? `<p class="ent">${L(`最近入口 ${esc(exitTxt(ent))} · ${Math.max(5, Math.round(ent.d / 5) * 5)} 米`, `Nearest: ${esc(exitTxt(ent))} · ${Math.max(5, Math.round(ent.d / 5) * 5)} m`)}</p>` : ''}</div>
     <div class="dist"><strong>${dm}<span>${L(' 米', ' m')}</span></strong><span>${L(`步行約 ${g.walk} 分鐘`, `${g.walk} min walk`)}</span></div></div>`;
   if (g.loaded && !lv.length) {
     return `<details class="stop compact" aria-label="${esc(nm(g.name))}"><summary>${head}<p class="idle-line">${L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)}</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;

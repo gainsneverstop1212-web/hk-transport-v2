@@ -1,10 +1,11 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
-  hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
+  hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY, hkMidnight} from './core.js';
 import {cycle, etaFor} from './eta.js';
 import {attachPicker, go, on, places, placeList, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin, roadPath} from './map.js';
 import {startTrip} from './trip.js';
+import {legExit, exitNear, exitTxt, spotTxt} from './exits.js';
 
 const R_END = 600, R_END_WIDE = 850, R_RAIL = 1000, R_XFER = 320, MAX_RIDES = 4, MIN_OPTS = 3;
 // 山頂同市區直線好近，但係上落差成 400 米，唔可以當平路行
@@ -203,6 +204,31 @@ function latestStart(o, by){
     if (i) t -= ((l.walk || 0) + xferOf(o, i)) * 60000;
   }
   return t - o.walk0 * 60000;
+}
+/* ---------- 今晚最遲幾點要走 ---------- */
+// 今晚嗰個零時（凌晨 5 點前仲當係琴晚）
+export const nightOf = () => { const m = hkMidnight(); return minDay(now()) < 300 ? m : m + 864e5; };
+// 港鐵冇公開每站尾班時間：用零時做保守截止（羅湖、落馬洲更早），寧願早走都唔好累人冇車
+const railCut = l => nightOf() - ([l.board, l.alight].includes('LMC') ? 180 : [l.board, l.alight].includes('LOW') ? 90 : 0) * 60000;
+const isNight = l => /^NA?\d/.test(rt(l.key).route);
+export function latestTonight(o){
+  let lim = nightOf() + 5 * 3600e3;
+  for (let i = o.legs.length - 1; i >= 0; i--) {
+    const l = o.legs[i], r = rt(l.key), b = lim - rideMin(r, l.co, l.bseq, l.aseq) * 60000; let t;
+    if (l.co === 'mtr' || l.co === 'lightRail') t = Math.min(railCut(l), b) - avgWait(r, l.co, nightOf() - 1800e3) * 60000;
+    else { t = lastDepBefore(r, l.co, l.bseq, b); if (t == null) return null; if (l.bseq) t -= 4 * 60000; }       // 中途站係估計時間，架車可能早到
+    lim = t - (i ? (l.walk || 0) + xferOf(o, i) + 3 : 0) * 60000;
+  }
+  return o.legs.length ? lim - o.walk0 * 60000 : null;
+}
+// {walk: 分鐘} 或者 {t, o, night}：t = 最遲幾點走（凌晨 2 點後先收嘅當通宵車，唔算尾班），night = 之後嘅通宵車
+export async function lastTonight(from, to){
+  const d = walkDist(from, to); if (d < 1200) return {walk: walkMin(d)};
+  const N = nightOf(), T = now(), seen = new Map();
+  for (const t of [N - 75 * 60000, N - 30 * 60000]) for (const o of await staticPlan(from, to, null, Math.max(T, t), R_END, false, true)) if (o.legs.length && !o.legs.some(isNight)) { const k = sigOf(o.legs); if (!seen.has(k)) seen.set(k, o); }
+  const c = [...seen.values()].map(o => ({o, t: latestTonight(o)})).filter(x => x.t && x.t < N + 2 * 3600e3), short = Math.min(...c.map(x => x.o.est)), ok = c.filter(x => x.o.est <= short * 1.5 + 15).sort((a, b) => b.t - a.t);
+  const nb = (await staticPlan(from, to, null, Math.max(T, N + 90 * 60000), R_END, false, true)).filter(o => o.legs.length && !o.legs.some(l => l.co === 'mtr' || l.co === 'lightRail')).sort((a, b) => a.est - b.est)[0];
+  return {t: ok[0]?.t || null, o: ok[0]?.o || null, night: nb || null};
 }
 // 倒推完再由頭計一次：就嚟出發就會用到實時班次，如果實時遲過時間表就早啲出門再試
 async function refineBy(o, memo, by){
@@ -645,10 +671,11 @@ export function steps(o){
     const plat = tm.plat ? ' · ' + L(`${esc(tm.plat)} 號月台`, `Platform ${esc(tm.plat)}`) : '';
     const w0 = o.walk0 - (o.door || 0);
     if (i === 0) {
+      const en0 = l.co === 'mtr' ? exitNear(l.board, from, from.here) : null;
       const sameSta = l.co === 'mtr' && from && stopLoc(l.board) && dist(from, stopLoc(l.board)) < 120;
       const goTxt = sameSta
         ? L(`入閘／行去 ${esc(stopName(l.board))} 月台（約 ${w0} 分鐘）`, `Enter station & walk to ${esc(stopName(l.board))} platform (~${w0} min)`)
-        : L(`出門，${dTxt}行 ${w0} 分鐘去 ${esc(stopName(l.board))}`, `Leave, ${dTxt}walk ${w0} min to ${esc(stopName(l.board))}`);
+        : L(`出門，${dTxt}行 ${w0} 分鐘去 ${esc(stopName(l.board))}`, `Leave, ${dTxt}walk ${w0} min to ${esc(stopName(l.board))}`) + (en0 ? L(`，由 <strong class="exit">${esc(exitTxt(en0))}</strong>入`, `, enter by <strong class="exit">${esc(exitTxt(en0))}</strong>`) : '');
       out.push(`<li><b>${hhmm(o.leaveT)}</b> ${goTxt}</li>`);
     } else {
       const tip = l.co === 'mtr' ? mtrTip(l.board) : '';
@@ -660,7 +687,8 @@ export function steps(o){
       out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}${tip ? `<small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>` : ''}</li>`);
     }
     out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘`, `${nStops} stops, ~${ride} min`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
-    out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}</li>`);
+    const ex = legExit(o.legs, i, to), sp = spotTxt(o.legs, i, to);
+    out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}${ex ? L(`，行 <strong class="exit">${esc(exitTxt(ex))}</strong>`, `, take <strong class="exit">${esc(exitTxt(ex))}</strong>`) : ''}${sp ? `<small class="mtr-tip">${esc(sp)}</small>` : ''}</li>`);
   });
   const lastLeg = o.legs[o.legs.length - 1];
   const endSameSta = lastLeg?.co === 'mtr' && to && stopLoc(lastLeg.alight) && dist(to, stopLoc(lastLeg.alight)) < 120;

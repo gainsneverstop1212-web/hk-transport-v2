@@ -862,3 +862,16 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
 
 .nx-go{margin:12px 0 0;font-size:15px;color:var(--mut)}
 .nx-go b{color:var(--ink)}
+
+/* 港鐵出口、車廂、散水時間 */
+.exit{font-weight:700;color:var(--ink)}
+.stop-t .ent{margin-top:2px;color:var(--ink);font-weight:500}
+.spot h2{margin:0;font-size:19px;line-height:1.35}
+.spot .hint{margin:4px 0 14px}
+.spot .seg button{flex:1 1 0}
+.lst-t{margin:4px 0 0;font-size:1em}
+.lst-t .flaps{--fs:clamp(84px,25vw,120px)}
+.lst-s{margin:12px 0 18px;font-size:18px;font-weight:500}
+.lst-n{margin:4px 0 0;font-size:14px;color:var(--mut)}
+.mt-f .round svg{width:18px;height:18px}
+.lst-t .flaps{width:max-content}

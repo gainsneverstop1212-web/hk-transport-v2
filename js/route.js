@@ -5,7 +5,7 @@ import {S, $, esc, store, L, nm, now, doorMin, reachMin, goText, mins, hhmm, rou
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
 import {holding, openPage, starBtn, toggleFav, isFav, on, openSheet, closeSheet, addLayer, back} from './ui.js';
 import {makeMap, pin, youIcon, roadPath} from './map.js';
-import {startTrip} from './trip.js';
+import {startTrip, rideSheet} from './trip.js';
 
 const FILTERS = [['all', '全部', 'All', null], ['bus', '巴士', 'Bus', ['kmb', 'ctb', 'nlb', 'lrtfeeder']], ['gmb', '小巴', 'Minibus', ['gmb']],
   ['mtr', '港鐵', 'MTR', ['mtr']], ['lrt', '輕鐵', 'Light Rail', ['lightRail']], ['ferry', '渡輪', 'Ferry', [...FERRY]]];
@@ -422,7 +422,7 @@ export function openRoute(key, focusStop, extraKeys){
         <button class="st-btn" type="button" aria-expanded="${isSel}"><span class="st-n">${rail ? '' : i + 1}</span><span class="st-name">${esc(stopName(id))}${rail && other(id) ? `<small class="st-en">${esc(other(id))}</small>` : ''}${bd ? `<span class="xbs">${bd}</span>` : ''}</span>
         <span class="st-m">${i === board ? `<em class="tag y">${L('上車', 'Board')}</em>` : i === alight ? `<em class="tag w">${L('落車', 'Alight')}</em>` : c != null ? `+${c}′` : i === nearest && S.here && rail ? `<em class="tag n">${L('最近', 'Near')}</em>` : ''}${f != null && (rail || i < stops.length - 1) ? `<small>${money(f)}</small>` : ''}</span></button>
         ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>${stSi ? `<p class="st-hrs${stSi.nearLast ? ' warn' : ''}">${L('此站頭班', 'First here')} ${stSi.approx ? '≈' : ''}${stSi.first} · ${L('尾班', 'Last')} ${stSi.approx ? '≈' : ''}${stSi.overnight ? L('翌日 ', 'next day ') : ''}${stSi.last}${stSi.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
-          <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="${board != null && i > board ? 'btn-d' : 'btn-y'} sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-y sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}${starBtn(fid, r.route + ' ' + stopName(id))}</div></div>` : ''}
+          <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="${board != null && i > board ? 'btn-d' : 'btn-y'} sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-y sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${i > 0 ? `<button class="btn-d sm" data-ride type="button">${L('到站叫我落車', 'Alert me here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}${starBtn(fid, r.route + ' ' + stopName(id))}</div></div>` : ''}
       </li>`;
     }).join('');
     const tb = pg.querySelector('#tripbar');
@@ -473,6 +473,7 @@ export function openRoute(key, focusStop, extraKeys){
     const li = e.target.closest('li'); if (!li) return;
     const i = +li.dataset.i;
     if (e.target.closest('[data-sta]')) { stationSheet(stops[i], co); return; }
+    if (e.target.closest('[data-ride]')) { rideSheet(key, co, stops, i); return; }
     if (e.target.closest('[data-board]')) { board = i; if (alight != null && alight <= i) alight = null; paint(); return; }
     if (e.target.closest('[data-alight]')) { alight = i; paint(); toast(L('已揀落車站', 'Alight stop set')); return; }
     if (e.target.closest('.st-btn')) { sel = sel === i ? -1 : i; etas = null; paint(); loadEta(); if (map) map.panTo([stopLoc(stops[i]).lat, stopLoc(stops[i]).lng]); }

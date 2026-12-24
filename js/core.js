@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 56;
+export const APP_VER = 57;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -106,7 +106,7 @@ export const mins = t => Math.floor((t - now()) / 60000);
 export const hhmm = t => new Date(t).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Hong_Kong'});
 export const hms = t => new Date(t).toLocaleTimeString('en-GB', {hour12: false, timeZone: 'Asia/Hong_Kong'});
 export const T = s => { if (!s) return null; const v = Date.parse(/T/.test(s) ? s : String(s).replace(/\//g, '-').replace(' ', 'T') + '+08:00'); return isNaN(v) ? null : v; };
-const hkMidnight = () => Math.floor((now() + 288e5) / 864e5) * 864e5 - 288e5;
+export const hkMidnight = () => Math.floor((now() + 288e5) / 864e5) * 864e5 - 288e5;
 
 /* ---------- 翻牌字粒 ---------- */
 const prevFlap = new Map();
@@ -726,6 +726,15 @@ export function speak(text){
     const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').toLowerCase() === u.lang.toLowerCase());
     if (v) u.voice = v;
     speechSynthesis.speak(u);
+  } catch {}
+}
+// 提示聲：手機要開聲。要喺撳掣嗰陣先開到聲音，所以開始倒數時先 prime 一次
+let ac = null;
+export const primeSound = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} };
+export function chime(){
+  try {
+    if (!ac) return;
+    [0, .22, .44].forEach((d, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + d; o.frequency.value = [880, 1175, 1568][i]; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .2); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .21); });
   } catch {}
 }
 export async function notify(title, body, tag = 'hkgo-trip'){

@@ -7,6 +7,7 @@ import {openRoute} from './route.js';
 import {learned, describe, clearHabits, scheduleHabitNotifs} from './habit.js';
 import {openReport, reportLine} from './report.js';
 import {openMeet, meetLine} from './meet.js';
+import {openLast} from './lastcall.js';
 import {pushAvail, pushOn, pushEnable, pushDisable} from './push.js';
 import {PUSH_URL} from './push-config.js';
 import {accountHtml, onAccountClick, mountGoogleBtn} from './account.js';
@@ -55,7 +56,7 @@ async function draw(){
 }
 function drawTools(){
   const row = (a, ic, t, s) => `<button class="tool-r" type="button" data-a="${a}"><span class="plc-i">${ic}</span><span class="plc-t"><b>${t}</b><small>${esc(s)}</small></span>${icon.chev}</button>`;
-  $('tools').innerHTML = row('meet', icon.people, L('約人', 'Meet up'), meetLine()) + row('report', icon.chart, L('每月報告', 'Monthly report'), reportLine());
+  $('tools').innerHTML = row('meet', icon.people, L('約人', 'Meet up'), meetLine()) + row('last', icon.moon, L('散水時間', 'Last call'), L('今晚最遲幾點走，先有車返屋企', 'The latest you can leave and still get home')) + row('report', icon.chart, L('每月報告', 'Monthly report'), reportLine());
   $('setGo').innerHTML = row('settings', icon.gear, L('設定', 'Settings'), L('登入、字體大小、深淺色、步速、樓層、車費', 'Sign in, text size, appearance, pace, floors, fares'));
 }
 function drawPlaces(){
@@ -286,6 +287,7 @@ function onClick(e){
   const get = placeByKey;
   if (a === 'settings') openSettings();
   else if (a === 'meet') openMeet();
+  else if (a === 'last') openLast();
   else if (a === 'report') openReport();
   else if (a === 'push') togglePush(b);
   else if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => setPlace(k, p));

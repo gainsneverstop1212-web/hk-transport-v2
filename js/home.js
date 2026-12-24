@@ -1,8 +1,9 @@
 // 港住走 · 首頁：最大嗰個數就係「幾時出門」
 import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel, lastDepAt, money, toast, icon} from './core.js';
 import {openMeet, meetSoon} from './meet.js';
+import {openLast} from './lastcall.js';
 import {on, holding, go, places, placeList, favs} from './ui.js';
-import {planTrip, toTrip, planTo} from './plan.js';
+import {planTrip, toTrip, planTo, latestTonight} from './plan.js';
 import {pickPlace, setPlace, editPlaces, loadFavEta, favRows, openFav} from './saved.js';
 import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
@@ -167,12 +168,6 @@ function facts(o){
   return [x < 0 ? '' : x ? L(`轉 ${x} 次`, `${x} change${x > 1 ? 's' : ''}`) : L('直達', 'Direct'), o.legs.length && !o.fareUnknown && o.fare != null ? money(o.fare) : '', L(`全程 ${m} 分鐘`, `${m} min`)].filter(Boolean).join(' · ');
 }
 const names = o => o.legs.length ? o.legs.map(l => routeLabel(S.DB.routeList[l.key])).join(L(' 轉 ', ' then ')) : L('行過去', 'Walk');
-// 呢個方案今晚最遲幾點要出門：每程車嘅尾班減返去到嗰個站要幾耐，攞最早嗰個
-function lastLeave(o){
-  let t = Infinity;
-  o.legs.forEach((l, i) => { const x = lastDepAt(S.DB.routeList[l.key], l.co, l.bseq); if (x) t = Math.min(t, x.t - (o.times[i].boardT - o.leaveT)); else t = NaN; });
-  return isFinite(t) ? t : null;
-}
 function infoCard(t){
   const rows = [], mt = meetSoon(); let line = '';
   if (mt) rows.push(`<button class="tool-r" type="button" data-h="meet"><span class="plc-t"><b>${esc(mt.title)}</b><small>${esc(mt.sub)}</small></span>${icon.chev}</button>`);
@@ -184,9 +179,10 @@ function infoCard(t){
   } else if (rain?.text) line = `<p class="fc">${L('天文台：', 'HKO: ')}${esc(rain.text)}</p>`;
   const h = new Date(now() + 288e5).getUTCHours();
   if (smart && (h >= 17 || h < 3)) {
-    const best = smart.opts.filter(o => o.legs.length).map(o => ({o, t: lastLeave(o)})).filter(x => x.t > now()).sort((a, b) => b.t - a.t)[0];
-    if (best) { const left = mins(best.t); rows.push(`<div class="info"><div><b class="${left < 45 ? 'late' : ''}">${left < 45 ? L('就快冇車，要出門喇', 'Last departures soon') : L(`今晚最遲幾點出門去${esc(t.label)}`, `Latest you can leave for ${esc(t.label)}`)}</b><small>${L(`尾班 ${esc(names(best.o))}，按時間表估`, `Last ${esc(names(best.o))}, timetable estimate`)}</small></div><span class="v">${hhmm(best.t)}</span></div>`); }
+    const best = smart.opts.filter(o => o.legs.length && !o.legs.some(l => /^NA?\d/.test(S.DB.routeList[l.key].route))).map(o => ({o, t: latestTonight(o)})).filter(x => x.t > now()).sort((a, b) => b.t - a.t)[0];
+    if (best) { const left = mins(best.t); rows.push(`<div class="info"><div><b class="${left < 45 ? 'late' : ''}">${left < 45 ? L('就快冇車，要出門喇', 'Last departures soon') : L(`今晚最遲幾點出門去${esc(t.label)}`, `Latest you can leave for ${esc(t.label)}`)}</b><small>${L(`搭 ${esc(names(best.o))}，已預鬆啲`, `By ${esc(names(best.o))}, with some margin`)}</small></div><span class="v">${hhmm(best.t)}</span></div>`); }
   }
+  if (h >= 18 || h < 2) rows.push(`<button class="tool-r" type="button" data-h="last"><span class="plc-t"><b>${L('散水時間', 'Last call')}</b><small>${L('同朋友出街？睇每個人最遲幾點走', 'Out with friends? See when each of you must leave')}</small></span>${icon.chev}</button>`);
   return (rows.length ? `<section class="card">${rows.join('')}</section>` : '') + line;
 }
 const isOff = () => !navigator.onLine || !S.online;
@@ -252,6 +248,7 @@ function onClick(e){
   else if (a === 'opt' && smart) { smart.i = +b.dataset.i; smart.picked = optSig(smart.opts[smart.i]); paint(target()); }
   else if (a === 'go' && smart) startTrip({...toTrip(smart.opts[smart.i], smart.from, smart.t), alts: {from: smart.from, to: smart.t}});
   else if (a === 'meet') openMeet();
+  else if (a === 'last') openLast();
   else if (a === 'near') $('v-near').querySelector('.where').scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
   else if (a === 'more' && smart) planTo({...smart.t}, S.here ? {...smart.from, here: true} : smart.from);
   else if (a === 'nav' && smart) window.open(walkUrl(smart.from, smart.t), '_blank', 'noopener');
