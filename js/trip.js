@@ -40,7 +40,7 @@ export function startTrip(t, swap){
   }
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
   LN()?.requestPermissions?.().catch?.(() => {});
-  trip = {...t, stage: 'prep', li: 0, pick: t.legs.map((_, i) => i ? null : t.b0 || null), est: [t.e0 || null], boardedAt: [], leftAt: null, startedAt: now(), alerted: {}, buf: store.get('tripBuf', 0), wxF: S.wx?.factor || 1};
+  trip = {...t, stage: 'prep', li: 0, pick: t.legs.map((_, i) => i ? null : t.b0 || null), est: [t.e0 || t.b0 || null], boardedAt: [], leftAt: null, startedAt: now(), alerted: {}, buf: store.get('tripBuf', 0), wxF: S.wx?.factor || 1};
   save(); emit('tripstart'); tapAt = Date.now(); start(true);
 }
 // 已經有行程進行緊：唔可以靜靜雞換走

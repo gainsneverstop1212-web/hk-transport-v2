@@ -15,9 +15,10 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<!-- 字體唔可以阻住開 app：media="print" 令瀏覽器唔使等佢，載入好先套用 -->
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <!-- 招牌字：只下載「港住走 RushingHK」呢幾個字（幾 KB） -->
-<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Kaushan+Script&amp;text=%E6%B8%AF%E4%BD%8F%E8%B5%B0RushingHK&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Kaushan+Script&amp;text=%E6%B8%AF%E4%BD%8F%E8%B5%B0RushingHK&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <script>/* 畫面未畫之前定好深淺色，唔會閃一下 */(function(){var t='auto';try{t=(JSON.parse(localStorage.getItem('hkgo:settings'))||{}).theme||'auto'}catch(e){}var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0a0a0b':'#f4f4f2'})()</script>
 <link rel="stylesheet" href="css/app.css">
 <title>港住走 · 香港巴士港鐵出門倒數</title>
@@ -58,6 +59,12 @@
 <div class="trip" id="trip" hidden role="dialog" aria-modal="true" aria-label="出門倒數"></div>
 <div class="sheet" id="sheet" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js"></script>
+<script>/* 第一次開嗰陣有檔案載入唔到（網絡斷一斷）：自動再試兩次，仲係唔得就講清楚，唔會一直停喺載入畫面 */
+function bootFail(){var n=0;try{n=+sessionStorage.getItem('hkgo:bf')||0;sessionStorage.setItem('hkgo:bf',n+1)}catch(e){n=9}
+if(n<2)return setTimeout(function(){location.reload()},1500);
+try{sessionStorage.removeItem('hkgo:bf')}catch(e){}
+document.getElementById('bootH').textContent='載入唔到 Could not load';
+document.getElementById('loadTxt').innerHTML='請檢查網絡，然後<a href="./">再試一次</a>。<br>Check your connection, then <a href="./">try again</a>.'}</script>
+<script type="module" src="js/app.js" onerror="bootFail()"></script>
 </body>
 </html>

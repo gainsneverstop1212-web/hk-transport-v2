@@ -215,6 +215,16 @@ async function refineBy(o, memo, by){
   }
   return o;
 }
+// memo.quick：唔問網絡，淨係按時間表估；memo.until：等到呢個時間都未有回覆，就當攞唔到（之後會再試）
+const NO_ETA = {list: [], note: '', err: true};
+async function etaBy(memo, l, r){
+  if (memo.quick) return NO_ETA;
+  const p = etaFor(memo, l.co, r, l.board, l.bseq), left = memo.until ? Math.max(0, memo.until - Date.now()) : 0;
+  let to; const res = memo.until ? await Promise.race([p, new Promise(f => { to = setTimeout(() => { memo.late = true; f(NO_ETA); }, left); })]) : await p;
+  clearTimeout(to);
+  if (res.err) memo.bad = (memo.bad || 0) + 1; else memo.good = (memo.good || 0) + 1;
+  return res;
+}
 async function refine(o, memo, at){
   const t0 = at || now(), future = !!at && isFuture(at);
   let t = t0 + o.walk0 * 60000; o.times = []; o.unsure = false; o.dead = false; o.timetable = !!future;
@@ -225,7 +235,7 @@ async function refine(o, memo, at){
       l.xferMin = xferOf(o, i);
       t += ((l.walk || 0) + l.xferMin) * 60000;
     }
-    const res = future ? {list: [], note: '', err: false} : await etaFor(memo, l.co, r, l.board, l.bseq);
+    const res = future ? {list: [], note: '', err: false} : await etaBy(memo, l, r);
     const c = res.list.find(e => e.t >= t - 30000);
     let boardT, live = false;
     const rail = l.co === 'mtr' || l.co === 'lightRail';
@@ -303,8 +313,16 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
     perFirst.set(k, n + 1); pick.push(c);
     if (pick.length >= 24) break;
   }
-  const memo = cycle();
+  // 網絡慢：先俾一個按時間表估嘅答案，實時班次返嚟再換
+  if (opt.onQuick && !opt.at && !opt.arriveBy) {
+    const m = Object.assign(cycle(), {quick: true}), q = pick.filter(o => !o.walkOnly).map(o => ({...o, legs: o.legs.map(l => ({...l}))}));
+    await Promise.all(q.map(o => refine(o, m)));
+    const list = tidy(q.filter(o => !o.dead), sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
+    if (list.length && !pick.some(o => o.walkOnly)) opt.onQuick(list);
+  }
+  const memo = Object.assign(cycle(), {hot: !!opt.wait, until: opt.wait ? Date.now() + opt.wait : 0});
   await Promise.all(pick.map(o => { const a = opt.arriveBy ? Math.max(now(), opt.arriveBy - o.walk0 * 60000) : opt.at || now(); return o.walkOnly ? Object.assign(o, {times: [], arriveT: a + o.walk0 * 60000, leaveT: a, fare: 0, walkSum: o.walk0 - (o.door || 0), fareUnknown: false, timetable: !!opt.at || !!opt.arriveBy}) : opt.arriveBy ? refineBy(o, memo, opt.arriveBy) : refine(o, memo, opt.at); }));
+  opt.failed = !!memo.bad && !memo.good; opt.missed = opt.failed || !!memo.late;       // 全部攞唔到；有啲等唔切
   let alive = pick.filter(o => !o.dead);
   if (opt.noAirport) {
     const nonAir = alive.filter(o => !o.legs.some(l => isAirportBus(rt(l.key))));

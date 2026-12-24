@@ -10,6 +10,22 @@ import {badLines, legLine, lineText} from './alerts.js';
 import {wxLine} from './wx.js';
 import {rainAt} from './rain.js';
 
+/* ---------- 上次嘅答案：再開 app 先顯示，同時攞最新班次 ---------- */
+const SNAP = 'lastPlan', SNAP_MAX = 15 * 60000;
+function saveSnap(){
+  if (!smart?.gps || !smart.opts[0]?.legs.length) return;
+  store.set(SNAP, {at: now(), t: {id: smart.t.id, label: smart.t.label, lat: smart.t.lat, lng: smart.t.lng}, from: smart.from, opts: smart.opts}, true);
+}
+// 仲啱用先攞返：同一個目的地、差唔多同一個起點、15 分鐘內，而且未到出門時間
+function loadSnap(t){
+  const s = store.get(SNAP, null), age = s ? now() - s.at : -1;
+  if (!S.here || age < 0 || age > SNAP_MAX || s.t?.id !== t.id || dist(s.t, t) > 50 || dist(s.from, S.here) > 150) return null;
+  const ok = o => o.legs?.length && o.leaveT > now() && o.legs.every(l => { const st = S.DB.routeList[l.key]?.stops[l.co]; return st && st[l.bseq] === l.board && st[l.aseq] === l.alight; });
+  const bad = badLines(), opts = (s.opts || []).filter(ok);
+  if (!opts.length || opts[0].legs.some(l => bad.has(legLine(l)))) return null;
+  return {t, from: s.from, opts, i: 0, picked: null, gps: true, avoided: null, stuck: null, prov: {at: s.at}};
+}
+
 let smart = null, smartAt = 0, busy = false, again = false, manual = null, sig = '', sigM = '', sigP = '', flapT = '', rain = null;
 
 export function initHome(){
@@ -89,20 +105,31 @@ async function draw(){
     if (busy) { again = true; if (!cur) paint(t, true); }
     else {
       busy = true; smartAt = Date.now();
-      if (!cur) { smart = null; paint(t, true); }
+      if (!cur) { smart = loadSnap(t); paint(t, !smart); }
+      let qT = 0;
       try {
         // 未定位但係學識咗嘅通勤：用平時嘅起點計（通常係屋企）
         const from = S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label, kind: S.here.kind || null, noDoor: !!S.here.noDoor} : {...t.from, label: t.from.label || L('平時起點', 'Usual start')};
         // 路線出事：揀一個唔經受影響路線嘅方案排頭
-        const bad = badLines(), all = await planTrip(from, t, 6, {loose: bad.size > 0}).catch(() => []), hit = x => x.legs.map(legLine).filter(k => bad.has(k));
+        const bad = badLines(), opt = {loose: bad.size > 0, wait: 8000}, hit = x => x.legs.map(legLine).filter(k => bad.has(k));
+        const build = all => {
         const rides = all.filter(x => x.legs.length), ok = rides.find(x => !hit(x).length), best = rides[0];
         const lead = all[0] && !all[0].legs.length ? all[0] : ok || best;
         const opts = [lead, ...all.filter(x => x !== lead)].filter(Boolean).slice(0, 3);
-        const keep = cur?.picked ? opts.findIndex(x => optSig(x) === cur.picked) : -1;
-        if (again && S.here && dist(from, S.here) > 150) smart = null;   // 計緊嗰陣轉咗地點：呢份唔要，跟住重計
-        else smart = {t, from, opts, i: Math.max(0, keep), picked: keep >= 0 ? cur.picked : null, gps: !!S.here,
+        const was = (smart || cur)?.picked, keep = was ? opts.findIndex(x => optSig(x) === was) : -1;
+        return {t, from, opts, i: Math.max(0, keep), picked: keep >= 0 ? was : null, gps: !!S.here,
           avoided: best && ok && best !== ok ? hit(best) : null, stuck: best && !ok ? hit(best) : null};
-      } finally { busy = false; }
+        };
+        const same = () => { const x = target(); return x && x.id === t.id && x.label === t.label && !(S.here && dist(from, S.here) > 150); };
+        // 夠快嘅網絡唔使見到估計答案，費事閃一閃
+        if (!smart) opt.onQuick = l => { qT = setTimeout(() => { if (!smart && same()) { smart = {...build(l), prov: {}}; paint(target()); } }, 600); };
+        const all = await planTrip(from, t, 6, opt).catch(() => { opt.failed = true; return []; });
+        clearTimeout(qT);
+        if (again && S.here && dist(from, S.here) > 150) smart = null;   // 計緊嗰陣轉咗地點：呢份唔要，跟住重計
+        else if (opt.failed && smart?.prov?.at && smart.opts[smart.i].leaveT > now()) smart.prov.fail = true;   // 一個班次都攞唔到：上次嘅實時資料仲準過估計
+        else { smart = build(all); if (opt.failed) smart.prov = {fail: true}; else saveSnap(); }
+        if (opt.missed) smartAt = Date.now() - 55000;                    // 有班次攞唔到：20 秒後再試，唔使等 75 秒
+      } finally { busy = false; clearTimeout(qT); }
       if (again) { again = false; smartAt = 0; setTimeout(draw, 0); }
     }
   }
@@ -177,8 +204,11 @@ function paint(t, loading){
     const o = smart.opts[smart.i], hb = t.habit;
     const warn = smart.avoided ? L(`${smart.avoided.map(lineText).join('、')} 有交通消息，已改用其他路線`, `${smart.avoided.map(lineText).join(', ')} disrupted. Using another route`)
       : smart.stuck?.length ? L(`${smart.stuck.map(lineText).join('、')} 有交通消息，預多啲時間`, `${smart.stuck.map(lineText).join(', ')} disrupted. Allow extra time`) : '';
-    const off = isOff() ? `<p class="wx wx-amber" role="status"><span>${L(`而家冇網絡。以下係 ${S.lastOk ? hhmm(S.lastOk) : '之前'} 嘅資料，未必準。`, `You’re offline. Times below are from ${S.lastOk ? hhmm(S.lastOk) : 'earlier'} and may be wrong.`)}</span></p>` : '';
-    const head = `${targetSeg(t)}${off}${warn ? `<p class="wx wx-red" role="status"><span>${esc(warn)}</span></p>` : ''}${wxLine()}<p class="sm-to">${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}${hb ? L(`，${hb.wk ? '平日' : '週末'}通常 ${fmtMin(hb.m)} 出門`, `, usually ${fmtMin(hb.m)}`) : ''}</p>`;
+    const off = isOff() ? `<p class="wx wx-amber" role="status"><span>${L(`而家冇網絡。以下係 ${S.lastOk ? hhmm(S.lastOk) : smart.prov?.at ? hhmm(smart.prov.at) : '之前'} 嘅資料，未必準。`, `You’re offline. Times below are from ${S.lastOk ? hhmm(S.lastOk) : smart.prov?.at ? hhmm(smart.prov.at) : 'earlier'} and may be wrong.`)}</span></p>` : '';
+    // 同一行寫清楚啲資料有幾新，唔會推低下面粒掣
+    const pv = smart.prov && !isOff() ? smart.prov : null;
+    const age = !pv ? '' : pv.at ? L(`${hhmm(pv.at)} 嘅資料，${pv.fail ? '網絡差，再試緊' : '更新緊…'}`, `from ${hhmm(pv.at)}, ${pv.fail ? 'weak signal, retrying' : 'updating…'}`) : pv.fail ? L('網絡差，暫時按時間表估', 'weak signal, timetable estimate') : L('先按時間表估，更新緊…', 'timetable estimate, updating…');
+    const head = `${targetSeg(t)}${off}${warn ? `<p class="wx wx-red" role="status"><span>${esc(warn)}</span></p>` : ''}${wxLine()}<p class="sm-to">${L(`去${esc(t.label)}`, `To ${esc(t.label)}`)}${age ? ` · <span class="prov" role="status">${age}</span>` : hb ? L(`，${hb.wk ? '平日' : '週末'}通常 ${fmtMin(hb.m)} 出門`, `, usually ${fmtMin(hb.m)}`) : ''}</p>`;
     if (!o) h = `<section class="smart">${head}<h2>${L('暫時搵唔到路線', 'No trip found right now')}</h2><div class="links">${lk('more', L('試下其他時間', 'Try another time'))}</div></section>`;
     else if (!o.legs.length) h = `<section class="smart">${head}<h1 class="say">${L(`行 ${o.walk0} 分鐘就到`, `${o.walk0} min walk`)}</h1><p class="lead">${L('咁近唔使搭車。', 'Close enough to walk.')}</p><div class="links">${lk('nav', L('步行導航', 'Directions'))}${lk('more', L('其他方案', 'Other options'))}</div></section>`;
     else {

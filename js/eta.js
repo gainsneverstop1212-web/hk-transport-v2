@@ -1,8 +1,10 @@
 // 港住走 · 實時到站
 import {S, T, L, FERRY, nextDepartures, now, syncClock} from './core.js';
 
-let active = 0; const queue = [];
+// hot：首頁答案要用嘅班次行先，其他（附近車站、消息）排後
+let active = 0, hot = false; const queue = [], first = [];
 export function J(url, opt, tries = 2){
+  const pri = hot;
   return new Promise((res, rej) => {
     const attempt = left => {
       const run = () => {
@@ -19,9 +21,9 @@ export function J(url, opt, tries = 2){
             }
             rej(e);
           })
-          .finally(() => { clearTimeout(to); active--; if (queue.length) queue.shift()(); });
+          .finally(() => { clearTimeout(to); active--; const nx = first.shift() || (active < 8 && queue.shift()); if (nx) nx(); });
       };
-      active < 8 ? run() : queue.push(run);
+      active < (pri ? 12 : 8) ? run() : (pri ? first : queue).push(run);
     };
     attempt(tries);
   });
@@ -29,7 +31,7 @@ export function J(url, opt, tries = 2){
 export const cycle = () => new Map();
 const lrCache = new WeakMap();
 const lrAfter = (r, seq) => { let m = lrCache.get(r); if (!m) { m = {}; lrCache.set(r, m); } return m[seq] || (m[seq] = new Set((r.stops.lightRail || []).slice(seq + 1).map(id => S.DB.stopList[id]?.name.zh))); };
-const once = (memo, k, f) => { if (!memo.has(k)) memo.set(k, f().catch(e => ({__err: e}))); return memo.get(k); };
+const once = (memo, k, f) => { if (!memo.has(k)) { hot = !!memo.hot; try { memo.set(k, f().catch(e => ({__err: e}))); } finally { hot = false; } } return memo.get(k); };
 const isSched = s => /原定|預定|預計|scheduled/i.test(s || '');
 const rmkOf = (zh, en) => (S.set.lang === 'en' ? en : zh) || zh || '';
 

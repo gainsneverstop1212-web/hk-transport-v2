@@ -189,8 +189,9 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 .bar span{display:grid;place-items:center;border-radius:10px;background:var(--well);font-size:14px;min-width:max-content;white-space:nowrap;overflow:hidden;padding:0 7px}
 .bar .ride{background:var(--ink);color:var(--bg);font-weight:600;min-width:64px;padding:0 8px;display:block;line-height:44px;text-align:center;text-overflow:ellipsis}
 .bar:not(.many) .ride{display:flex;justify-content:center;gap:5px}
-.bar .ride b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
-.bar .ride i{font-style:normal;flex:none}
+/* 唔夠位先縮短分鐘，路線號碼一定要見到（綫名太長先縮） */
+.bar .ride b{font-weight:600;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:min(100%,3em)}
+.bar .ride i{font-style:normal;flex:0 9 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .bar.many .ride{min-width:44px;display:block;line-height:44px;text-align:center;text-overflow:ellipsis;padding:0 6px}
 .bar span:first-child{border-radius:22px 10px 10px 22px}.bar span:last-child{border-radius:10px 22px 22px 10px}
 .bar.many span{min-width:40px;font-size:13px;padding:0 3px}

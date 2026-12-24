@@ -107,6 +107,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 /* ---------- 自動更新：iPhone 加咗去主畫面嘅 app 唔會自己重新載入，會一直用舊版 ---------- */
 // 返嚟 app（或者開 app 3 秒後）就睇下網上有冇新版本；有就即刻換（出門倒數進行中或者打緊字就等陣先）
 let verAt = 0;
+async function shellReady(v){
+  for (let i = 0; i < 40; i++) {
+    const ks = await caches.keys();
+    if (ks.includes('hkgo-shell-v' + v) && !ks.includes('hkgo-shell-v' + APP_VER)) return true;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return false;
+}
 export async function checkUpdate(manual){
   if (window.HKGO_BUNDLED || location.protocol !== 'https:') { if (manual) toast(L('呢個版本唔使檢查', 'Not applicable here')); return false; }
   if (!manual && Date.now() - verAt < 300000) return false;
@@ -116,9 +124,13 @@ export async function checkUpdate(manual){
     const live = +(/hkgo-shell-v(\d+)/.exec(txt) || [])[1];
     if (!live || live <= APP_VER) { if (manual) toast(L(`已經係最新版本（${APP_VER}）`, `Up to date (v${APP_VER})`)); return false; }
     const reg = await navigator.serviceWorker?.getRegistration?.(); await reg?.update?.().catch(() => {});
+    // 新版本成套下載好、舊版清走咗先重新載入，否則開返嚟都係舊版
+    if (reg && !await shellReady(live)) { if (manual) toast(L('網絡慢，新版本未下載完，下次開會自動更新', 'Slow connection. The update will apply next time'), 4000); verAt = 0; return true; }
+    if (!manual && sessionStorage.getItem('hkgo:upd') === String(live)) return true;      // 試過更新到呢版：唔好不停重新載入
     const busy = store.get('trip', null) || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
     if (busy && !manual) { toast(L('有新版本，完成之後會自動更新', 'Update ready. Will apply when you’re done'), 4000); verAt = 0; return true; }
     toast(L(`更新緊到最新版本（${live}）…`, `Updating to v${live}…`), 2000);
+    try { sessionStorage.setItem('hkgo:upd', String(live)); } catch {}
     setTimeout(() => location.reload(), 600);
     return true;
   } catch { if (manual) toast(L('檢查唔到，請檢查網絡', 'Could not check. Check connection')); return false; }

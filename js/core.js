@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 50;
+export const APP_VER = 51;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -144,14 +144,25 @@ export const routeLabel = r => !r ? '' : r.co[0] === 'mtr' ? lineName(r.route) :
 export const lineTiles = c => `<div class="rt ln${darkText(c) ? ' dark' : ''}" style="--c:${lineColor(c)}" role="img" aria-label="${esc(lineName(c))}">${[...lineShort(c)].slice(0, 3).map(x => `<span class="f">${esc(x)}</span>`).join('')}</div>`;
 
 /* ---------- 數據載入 ---------- */
+// 伺服器間中會「接通咗但冇嘢傳過嚟」：15 秒冇動靜就斷開再試，唔會一直停喺載入畫面
 async function download(cache, onProgress, parse = true){
-  const res = await fetch(DATA_URL, {cache: 'no-store'});
+  for (let i = 0; ; i++) {
+    const ctl = new AbortController(); let to = 0;
+    const beat = () => { clearTimeout(to); to = setTimeout(() => ctl.abort(), 15000); };
+    beat();
+    try { return await downloadOnce(cache, onProgress, parse, ctl.signal, beat); }
+    catch (e) { if (i >= 2 || !navigator.onLine) throw e; await new Promise(r => setTimeout(r, 800)); }
+    finally { clearTimeout(to); }
+  }
+}
+async function downloadOnce(cache, onProgress, parse, signal, beat){
+  const res = await fetch(DATA_URL, {cache: 'no-store', signal}); beat();
   const meta = {lm: res.headers.get('last-modified'), len: res.headers.get('content-length')};
   if (!res.ok) throw new Error('HTTP ' + res.status);
   let text;
   if (res.body && res.body.getReader) {
     const reader = res.body.getReader(), chunks = []; let got = 0;
-    for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); got += value.length; onProgress?.(got); }
+    for (;;) { const {done, value} = await reader.read(); if (done) break; beat(); chunks.push(value); got += value.length; onProgress?.(got); }
     text = await new Blob(chunks).text();
   } else text = await res.text();
   // 背景更新唔使即刻解析成個 8 MB JSON（舊手機會卡一卡）：只做基本檢查就存入快取，下次開 app 先用
