@@ -157,6 +157,10 @@ const safePlacesObj = v => {
 export const places = safePlacesObj(store.get('places', {}));
 S.places = places;                                 // 出門預留（落樓等𨋢）要用屋企／公司嘅樓層
 export const savePlaces = () => { store.set('places', places); emit('places'); };
+// 每個地點都可以自訂名（name）同次序（ord）；冇改過就用預設名
+export const placeName = (k, p) => p?.name || (k === 'home' ? L('屋企', 'Home') : k === 'work' ? L('公司／學校', 'Work or School') : p?.label || '');
+export const placeList = () => [['home', places.home], ['work', places.work], ...(places.custom || []).map((c, i) => ['c' + i, c])]
+  .map(([k, p], i) => [k, placeName(k, p), p, p?.ord ?? i]).filter(x => x[2]).sort((a, b) => a[3] - b[3]);
 // 雲端同步還原後即時更新記憶體入面嘅收藏同地點（唔使強行 reload 成個 app）
 export function reloadSyncedUI(){
   favs.clear();
@@ -472,9 +476,7 @@ export function attachPicker(input, box, onPick, opt = {}){
     const extra = [];
     if (opt.here && S.here) extra.push({kind: 'here', name: S.here.mode === 'manual' ? {zh: `目前地點：${S.here.label}`, en: `Current: ${S.here.label}`} : {zh: '你嘅位置（GPS）', en: 'Your location (GPS)'}, lat: S.here.lat, lng: S.here.lng});
     if (opt.saved) {
-      if (places.home) extra.push({kind: 'saved', ic: icon.home, name: {zh: '屋企', en: 'Home'}, ...places.home});
-      if (places.work) extra.push({kind: 'saved', ic: icon.work, name: {zh: '公司／學校', en: 'Work or School'}, ...places.work});
-      for (const c of places.custom || []) extra.push({kind: 'saved', ic: icon.place, name: {zh: c.label, en: c.label}, ...c});
+      for (const [k, n, p] of placeList()) extra.push({...p, kind: 'saved', ic: k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place, name: {zh: n, en: n}});
     }
     const q = input.value.trim();
     const savedHit = q ? extra.filter(x => x.kind === 'saved' && nm(x.name).toLowerCase().includes(q.toLowerCase())) : extra;

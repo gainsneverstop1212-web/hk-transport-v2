@@ -1,7 +1,7 @@
 // 港住走 · 我的：常用地點、收藏路線、設定（「幾時出門」喺 home.js）
 import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, walkMin, doorMin, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize, applyTheme} from './core.js';
 import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
-import {on, holding, emit, places, savePlaces, favs, toggleFav, openSheet, closeSheet, openPage, back, attachPicker} from './ui.js';
+import {on, holding, emit, places, placeName, placeList, savePlaces, favs, toggleFav, openSheet, closeSheet, openPage, back, attachPicker} from './ui.js';
 import {planTo} from './plan.js';
 import {openRoute} from './route.js';
 import {learned, describe, clearHabits, scheduleHabitNotifs} from './habit.js';
@@ -59,8 +59,8 @@ function drawTools(){
   $('setGo').innerHTML = row('settings', icon.gear, L('設定', 'Settings'), L('登入、字體大小、深淺色、步速、樓層、車費', 'Sign in, text size, appearance, pace, floors, fares'));
 }
 function drawPlaces(){
-  const row = (k, lab, p) => `<div class="plc-r"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>
-    ${p ? `<button class="btn-d sm plc-go" data-a="go" data-k="${k}" type="button">${L('去呢度', 'Go')}</button>` : ''}<button class="btn-d sm${p ? ' plc-set' : ''}" data-a="set" data-k="${k}" type="button">${p ? L('更改', 'Change') : L('設定', 'Set')}</button>${p ? `<button class="btn-d sm plc-del" data-a="delPlace" data-k="${k}" type="button" aria-label="${esc(L('刪除 ', 'Remove ') + lab)}">${icon.x}</button>` : ''}</div>`;
+  const row = (k, lab, p) => `<div class="plc-r"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(p ? placeName(k, p) : lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>
+    ${p ? `<button class="btn-d sm plc-go" data-a="go" data-k="${k}" type="button">${L('去呢度', 'Go')}</button>` : ''}<button class="btn-d sm${p ? ' plc-set' : ''}" data-a="${p ? 'edit' : 'set'}" data-k="${k}" type="button">${p ? L('更改', 'Change') : L('設定', 'Set')}</button>${p ? `<button class="btn-d sm plc-del" data-a="delPlace" data-k="${k}" type="button" aria-label="${esc(L('刪除 ', 'Remove ') + lab)}">${icon.x}</button>` : ''}</div>`;
   $('plc').innerHTML = row('home', L('屋企', 'Home'), places.home) + row('work', L('公司／學校', 'Work or School'), places.work)
     + (places.custom || []).map((c, i) => row('c' + i, c.label, c)).join('')
     + `<button class="btn-d sm addp" data-a="add" type="button">${L('加地點', 'Add place')}</button>`;
@@ -77,13 +77,13 @@ function doorRow(){
       <div class="seg sm">${[[true, '有𨋢', 'Lift'], [false, '冇𨋢', 'Stairs']].map(([v, zh, en]) => `<button type="button" data-a="lift" data-k="${k}" data-v="${v}" aria-pressed="${lift === v}" ${has ? '' : 'disabled'}>${L(zh, en)}</button>`).join('')}</div>
       <small class="door-e">${has ? (est.min === estPk.min ? L(`約 ${est.min} 分鐘`, `~${est.min} min`) : L(`平時 ${est.min} 分鐘 · 朝早繁忙 ${estPk.min} 分鐘`, `${est.min} min · rush ${estPk.min} min`)) : L('填樓層就計得準啲', 'Add your floor for accuracy')}</small></div>`;
   };
-  const customFl = (places.custom || []).map((c, i) => fl('c' + i, c.label)).join('');
+  const customFl = (places.custom || []).map((c, i) => fl('c' + i, placeName('c' + i, c))).join('');
   const anyPlace = !!(places.home || places.work || (places.custom && places.custom.length));
   return `<div class="set-r door"><span>${L('出門預留：落樓＋等𨋢', 'Getting out: stairs + lift')}<small class="set-s">${auto
       ? L('自動：村屋、低矮樓宇 1 分鐘；高樓地區 3 分鐘，平日朝早繁忙時間 4 分鐘。常用地點填咗樓層就按樓層同有冇𨋢計。由車站出發唔計。', 'Auto: 1 min for low-rise, 3 min in high-rise areas (4 at weekday rush hour). Add floors for your saved places below.')
       : L('每次出門都加呢個固定時間（由車站出發除外）。', 'Always add this fixed time (except from a stop).')}</small></span>
     <div class="seg">${[['auto', '自動', 'Auto'], ['manual', '手動', 'Fixed']].map(([v, zh, en]) => `<button type="button" data-a="doorMode" data-v="${v}" aria-pressed="${(S.set.doorMode || 'auto') === v}">${L(zh, en)}</button>`).join('')}</div>
-    ${auto ? (anyPlace ? fl('home', L('屋企', 'Home')) + fl('work', L('公司／學校', 'Work or School')) + customFl : `<p class="door-n">${L('喺「我的」設定常用地點，就可以填樓層。', 'Set places under Me to add floors.')}</p>`)
+    ${auto ? (anyPlace ? fl('home', placeName('home', places.home)) + fl('work', placeName('work', places.work)) + customFl : `<p class="door-n">${L('喺「我的」設定常用地點，就可以填樓層。', 'Set places under Me to add floors.')}</p>`)
       : `<div class="seg">${[0, 2, 3, 5, 8].map(v => `<button type="button" data-a="door" data-v="${v}" aria-pressed="${(S.set.door ?? 3) === v}">${v ? v + L(' 分', ' min') : L('唔使', 'None')}</button>`).join('')}</div>`}
     ${auto && isLiftPeak() ? `<small class="door-n">${L('而家係平日朝早繁忙時間，等𨋢會計多啲。', 'It’s weekday rush hour now. Lift waits are longer.')}</small>` : ''}</div>`;
 }
@@ -210,7 +210,7 @@ export function favRows(limit){
       ${limit ? '' : `<button class="star" type="button" data-unfav="${esc(id)}" aria-pressed="true" aria-label="${L('取消常用', 'Unpin')}">${icon.star(true)}</button>`}</div>`;
   }).join('');
 }
-export const setPlace = (k, p) => { const v = {lat: p.lat, lng: p.lng, label: p.label}; if (k === 'home') places.home = v; else if (k === 'work') places.work = v; else places.custom[+k.slice(1)] = v; savePlaces(); };
+export const setPlace = (k, p) => { const old = placeByKey(k) || {}, v = {lat: p.lat, lng: p.lng, label: p.label}; if (old.name) v.name = old.name; if (old.ord != null) v.ord = old.ord; if (k === 'home') places.home = v; else if (k === 'work') places.work = v; else places.custom[+k.slice(1)] = v; savePlaces(); };
 export function pickPlace(title, done0){
   const done = p => closeSheet(() => done0(p));                // 等面板真係關咗先繼續
   openSheet(`<h2 class="sh-title">${esc(title)}</h2><div class="search">${icon.search}<input id="pp" type="search" autocomplete="off" placeholder="${L('搜尋地方、大廈或者車站', 'Search a place, building or stop')}"><div class="results" id="ppR"></div></div>
@@ -218,6 +218,54 @@ export function pickPlace(title, done0){
     attachPicker(card.querySelector('#pp'), card.querySelector('#ppR'), p => done(p), {places: true, saved: true});
     card.querySelector('#ppHere')?.addEventListener('click', () => { done({lat: S.here.lat, lng: S.here.lng, label: S.here.mode === 'gps' ? L('我嘅位置', 'My location') : S.here.label}); });
     setTimeout(() => card.querySelector('#pp').focus(), 80);
+  });
+}
+/* ---------- 自訂目的地：改名、改地點、排次序、刪除（首頁上面嗰排同「我的」共用） ---------- */
+function removePlace(k, then){
+  const old = placeByKey(k); if (!old) return;
+  if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else places.custom.splice(+k.slice(1), 1);
+  savePlaces(); then?.();
+  toast(L('已刪除地點', 'Place removed'), 7000, [L('還原', 'Undo'), () => {
+    if (k === 'home') places.home = old; else if (k === 'work') places.work = old; else places.custom.splice(+k.slice(1), 0, old);
+    savePlaces(); if (document.getElementById('peList')) editPlaces();
+  }]);
+}
+// 加完即刻俾你改名：地址通常太長，唔啱做掣名
+function addPlace(p){
+  places.custom = [...(places.custom || []), {lat: p.lat, lng: p.lng, label: p.label, ord: 1 + Math.max(1, ...placeList().map(x => x[3]))}];
+  savePlaces(); editPlace('c' + (places.custom.length - 1), true);
+}
+export function editPlaces(){
+  const l = placeList(), ic = k => k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place;
+  openSheet(`<h2 class="sh-title">${L('自訂目的地', 'Edit places')}</h2><p class="hint">${L('首頁上面嗰排跟呢個次序。撳個名就可以改名、改地點或者刪除。', 'The row on Home follows this order. Tap a place to rename, move or remove it.')}</p>
+    <div class="pe" id="peList">${l.map(([k, n, p], i) => `<div class="pe-r"><button class="pe-m" type="button" data-ed="${k}"><span class="plc-i">${ic(k)}</span><span class="plc-t"><b>${esc(n)}</b>${n === p.label ? '' : `<small>${esc(p.label)}</small>`}</span></button>${i ? `<button class="round" type="button" data-up="${k}" aria-label="${esc(L(`將${n}移前`, `Move ${n} earlier`))}">${icon.up}</button>` : ''}</div>`).join('')}</div>
+    <div class="links">${places.home ? '' : `<button class="lk" type="button" data-new="home">${L('設定屋企', 'Set Home')}${icon.chev}</button>`}${places.work ? '' : `<button class="lk" type="button" data-new="work">${L('設定公司／學校', 'Set Work or School')}${icon.chev}</button>`}<button class="lk" type="button" data-new="add">${L('加地點', 'Add place')}${icon.chev}</button></div>`, card => {
+    card.onclick = e => {
+      const b = e.target.closest('[data-ed],[data-up],[data-new]'); if (!b) return;
+      if (b.dataset.ed) editPlace(b.dataset.ed);
+      else if (b.dataset.up) {
+        const o = placeList(), i = o.findIndex(x => x[0] === b.dataset.up); if (i < 1) return;
+        [o[i - 1], o[i]] = [o[i], o[i - 1]]; o.forEach((x, n) => { x[2].ord = n; });
+        savePlaces(); editPlaces();
+      }
+      else if (b.dataset.new === 'add') pickPlace(L('加地點', 'Add a place'), addPlace);
+      else { const k = b.dataset.new; pickPlace(k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => { setPlace(k, p); editPlaces(); }); }
+    };
+  });
+}
+function editPlace(k, fresh){
+  const p = placeByKey(k); if (!p) return;
+  const def = placeName(k, {label: p.label});
+  openSheet(`<h2 class="sh-title">${fresh ? L('幫呢個地點改個名', 'Name this place') : L('更改地點', 'Edit place')}</h2>
+    <label class="fld" for="peName">${L('名（顯示喺首頁）', 'Name (shown on Home)')}<input class="txt" id="peName" type="text" maxlength="12" autocomplete="off" enterkeyhint="done" value="${esc(p.name || (def.length <= 12 ? def : ''))}" placeholder="${esc(k[0] === 'c' ? L('例如：阿媽屋企、健身室', 'e.g. Mum’s, Gym') : def)}"></label>
+    <div class="pe-a"><span class="plc-t"><small>${L('地點', 'Place')}</small><b>${esc(p.label)}</b></span><button class="lk" type="button" id="peLoc">${L('改地點', 'Change')}${icon.chev}</button></div>
+    <div class="sh-btns"><button class="btn-y big" type="button" id="peOk">${L('儲存', 'Save')}</button><button class="lk pe-del" type="button" id="peDel">${L('刪除呢個地點', 'Remove this place')}</button></div>`, card => {
+    const inp = card.querySelector('#peName');
+    const keep = () => { const v = inp.value.trim(), q = placeByKey(k); if (!q) return; if (v && v !== def) q.name = v; else delete q.name; savePlaces(); };
+    card.querySelector('#peOk').onclick = () => { keep(); editPlaces(); };
+    inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); keep(); editPlaces(); } };
+    card.querySelector('#peLoc').onclick = () => { keep(); pickPlace(L('改地點', 'Change place'), x => { setPlace(k, x); editPlace(k); }); };
+    card.querySelector('#peDel').onclick = () => removePlace(k, editPlaces);
   });
 }
 export function openFav(fid){
@@ -238,14 +286,12 @@ function onClick(e){
   else if (a === 'report') openReport();
   else if (a === 'push') togglePush(b);
   else if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => setPlace(k, p));
+  else if (a === 'edit') editPlace(k);
   else if (a === 'theme') { S.set.theme = b.dataset.v; saveSettings(); applyTheme(); drawSettings(); }
   else if (a === 'delPlace') {
-    if (k === 'home') places.home = null;
-    else if (k === 'work') places.work = null;
-    else if (k?.startsWith('c')) places.custom.splice(+k.slice(1), 1);
-    savePlaces(); toast(L('已刪除地點', 'Place removed'));
+    removePlace(k);
   }
-  else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), p => { places.custom = [...(places.custom || []), {lat: p.lat, lng: p.lng, label: p.label}]; savePlaces(); });
+  else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), addPlace);
   else if (a === 'favSort') { favSort = b.dataset.v; store.set('favSort', favSort, true); drawFavs(); }
   else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); emit('fareType', b.dataset.v); drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
   else if (a === 'go') { const p = get(k); if (p) planTo({...p}); }

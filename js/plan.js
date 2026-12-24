@@ -2,7 +2,7 @@
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, legFare, mtrFare, adjustFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY} from './core.js';
 import {cycle, etaFor} from './eta.js';
-import {attachPicker, go, on, places, savePlaces, openSheet} from './ui.js';
+import {attachPicker, go, on, places, placeList, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin, roadPath} from './map.js';
 import {startTrip} from './trip.js';
 
@@ -583,9 +583,7 @@ function rememberDest(p){
 function drawEmpty(){
   results = null; fold(false);
   const fav = [];
-  if (places.home) fav.push({ic: icon.home, t: L('屋企', 'Home'), p: {...places.home, label: places.home.label}});
-  if (places.work) fav.push({ic: icon.work, t: L('公司／學校', 'Work or School'), p: {...places.work}});
-  for (const c of places.custom || []) fav.push({ic: icon.place, t: c.label, p: {...c}});
+  for (const [k, n, p] of placeList()) fav.push({ic: k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place, t: n, p: {...p}});
   const rec = recent().filter(r => !fav.some(f => dist(f.p, r) < 150)).slice(0, 5).map(r => ({ic: '', t: r.label, p: r, rec: true}));
   quick = [...fav, ...rec];
   const btn = (q, i) => `<button class="qk${q.rec ? ' rec' : ''}" type="button" data-q="${i}">${q.rec ? icon.clock : q.ic}<span class="qk-t"><b>${esc(q.t)}</b>${q.rec || q.t === q.p.label ? '' : `<small>${esc(q.p.label || '')}</small>`}</span></button>`;

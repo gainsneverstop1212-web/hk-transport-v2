@@ -172,7 +172,18 @@ h1,h2,h3{font-weight:600;text-wrap:balance}
 #hMore{display:grid;gap:20px}
 #hFav .sec-h{margin:0 0 8px}
 .card{background:var(--sf);border-radius:28px;box-shadow:var(--lift);padding:22px 24px}
-.smart .seg{margin-bottom:20px}
+.smart .seg{margin-bottom:20px}.segrow{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+.smart .segrow .seg{margin:0;flex:1;min-width:0}
+.segrow .seg button{max-width:9.5em;overflow:hidden;text-overflow:ellipsis}
+/* 自訂目的地 */
+.pe-r{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--hl)}
+.pe-r:last-child{border-bottom:0}
+.pe-m{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:64px;padding:10px 0;text-align:left;color:var(--ink)}
+.pe-a{display:flex;align-items:center;gap:12px;margin:18px 0}
+.fld .txt{width:100%;height:52px;border:0;border-radius:18px;background:var(--well);color:var(--ink);padding:0 16px;font:inherit;font-size:17px}
+.pe-del{justify-content:center;color:var(--mut)}
+/* 未去到車站附近：粒掣變淡，撳落去會講仲有幾遠 */
+.btn-y.wait{background:var(--well);color:var(--mut);box-shadow:none}
 .sm-to{margin:0;color:var(--mut);font-size:16px}
 .smart h1{display:flex;align-items:flex-end;gap:14px;margin:14px 0 16px;font-size:clamp(27px,8vw,36px);line-height:1.15;letter-spacing:-.02em}
 .smart h1 .w{padding-bottom:6px}
@@ -784,7 +795,7 @@ body.bigtext .row .rt.ln{font-size:calc(17px*var(--zoom,1))}
   .sign .wrap{min-height:58px}
   .trip-pill{top:calc(58px + var(--st))}
   #today{padding-top:4px;gap:14px}
-  .smart .seg{margin-bottom:12px}
+  .smart .seg,.segrow{margin-bottom:12px}
   .smart .seg button{height:36px}
   .smart .flaps{--fs:84px}
   .smart h1{margin:8px 0 10px}

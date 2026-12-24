@@ -1,9 +1,9 @@
 // 港住走 · 首頁：最大嗰個數就係「幾時出門」
 import {S, $, esc, store, L, mins, hhmm, now, setFlaps, dayIdx, dist, routeLabel, lastDepAt, money, toast, icon} from './core.js';
 import {openMeet, meetSoon} from './meet.js';
-import {on, holding, go, places, favs} from './ui.js';
+import {on, holding, go, places, placeList, favs} from './ui.js';
 import {planTrip, toTrip, planTo} from './plan.js';
-import {pickPlace, setPlace, loadFavEta, favRows, openFav} from './saved.js';
+import {pickPlace, setPlace, editPlaces, loadFavEta, favRows, openFav} from './saved.js';
 import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
 import {badLines, legLine, lineText} from './alerts.js';
@@ -73,7 +73,7 @@ function paintRun(){
 }
 
 /* ---------- 去邊 ---------- */
-const allPlaces = () => [['home', L('屋企', 'Home'), places.home], ['work', L('公司／學校', 'Work'), places.work], ...(places.custom || []).map((c, i) => ['c' + i, c.label, c])].filter(x => x[2]);
+const allPlaces = placeList;                        // 名同次序都可以自訂
 function target(){
   const list = allPlaces(), h = new Date(now() + 288e5).getUTCHours(), wd = dayIdx();   // 公眾假期當星期日
   const as = x => x && {...x[2], id: x[0], label: x[1]};
@@ -141,8 +141,8 @@ async function draw(){
 /* ---------- 畫 ---------- */
 const lk = (a, txt) => `<button class="lk" type="button" data-h="${a}">${txt}${icon.chev}</button>`;
 function targetSeg(t){
-  const l = allPlaces(); if (l.length < 2) return '';
-  return `<div class="seg" role="group" aria-label="${L('去邊度', 'Where to')}">${l.map(([k, n]) => `<button type="button" data-h="to" data-k="${k}" aria-pressed="${t?.id === k}">${esc(n)}</button>`).join('')}</div>`;
+  const l = allPlaces(); if (!l.length) return '';
+  return `<div class="segrow"><div class="seg" role="group" aria-label="${L('去邊度', 'Where to')}">${l.map(([k, n]) => `<button type="button" data-h="to" data-k="${k}" aria-pressed="${t?.id === k}">${esc(n)}</button>`).join('')}</div><button class="round" type="button" data-h="edit" aria-label="${L('自訂目的地', 'Edit places')}">${icon.pen}</button></div>`;
 }
 // 行程橫條：每段闊度跟時間比例
 function bar(o){
@@ -230,7 +230,9 @@ function paint(t, loading){
   if (h !== sig) {
     if (holding(draw)) return;
     sig = h; const y = el.querySelector('.seg')?.scrollLeft; el.innerHTML = h;
-    if (y) el.querySelector('.seg').scrollLeft = y;
+    const sg = el.querySelector('.seg'), on = sg?.querySelector('[aria-pressed=true]');
+    if (y) sg && (sg.scrollLeft = y);
+    else if (on && on.offsetLeft + on.offsetWidth > sg.clientWidth) sg.scrollLeft = on.offsetLeft - 40;      // 揀緊嗰個唔可以收埋喺右邊
     if ($('hFlap') && flapT) setFlaps($('hFlap'), flapT);      // 先放返舊數字，跟住先翻去新數字
   }
   if (big) { setFlaps($('hFlap'), big); $('hSr').textContent = big.includes(':') ? L(`${big} 出門`, `Leave at ${big}`) : L(`${big} 分鐘後出門`, `Leave in ${big} minutes`); }
@@ -246,6 +248,7 @@ function onClick(e){
   if (a === 'end') { cancelTrip(); return; }       // 忘記咗完結嘅行程唔會霸住首頁；撳錯可以還原
   if (a === 'favs') { go('saved'); return; }
   if (a === 'to') { manual = b.dataset.k; smartAt = 0; flapT = ''; draw(); }
+  else if (a === 'edit') editPlaces();
   else if (a === 'set') pickPlace(b.dataset.k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => setPlace(b.dataset.k, p));
   else if (a === 'opt' && smart) { smart.i = +b.dataset.i; smart.picked = optSig(smart.opts[smart.i]); paint(target()); }
   else if (a === 'go' && smart) startTrip({...toTrip(smart.opts[smart.i], smart.from, smart.t), alts: {from: smart.from, to: smart.t}});

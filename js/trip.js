@@ -237,6 +237,86 @@ function stopsLeft(l){
   return {left: Math.max(0, l.aseq - cur), dAlight: ap ? dist(curPos, ap) : Infinity};
 }
 
+/* ---------- 上車、落車：去到車站附近先撳得 ---------- */
+const FIX_MAX = 90000;
+const lastPos = max => { const p = [pos, S.gpsFix].filter(Boolean).sort((a, b) => b.at - a.at)[0]; return p && Date.now() - p.at < max && p.acc <= 500 ? p : null; };
+const near = (p, q, r) => !!(p && q && dist(p, q) <= r + Math.min(p.acc || 0, 150));
+// 回傳 {ok, known, d}：known = 有可靠位置；d = 離車站幾遠
+function atStop(a, max = FIX_MAX){
+  const i = trip.li, l = trip.legs[i], A = stopLoc(l.board), B = l.alight ? stopLoc(l.alight) : null, pt = a === 'board' ? A : B;
+  if (!pt || trip.seen?.[a + i]) return {ok: true, known: true};
+  const p = lastPos(max); if (!p) return {ok: false, known: false};
+  const rail = l.co === 'mtr', span = A && B ? dist(A, B) : Infinity, d = dist(p, pt);
+  // 港鐵站大、出口遠，範圍要闊啲；上落車站好近就縮細，費事一上車就當到咗
+  const base = rail ? 500 : 200, inside = d <= Math.max(60, Math.min(base + Math.min(p.acc || 0, 150), span * .6));
+  let ok = inside;
+  if (a === 'board') {
+    // 屋企就喺車站隔籬：啱啱先撳完「我出咗門」，未行到車站就唔算
+    if (ok && d > (rail ? 250 : 80) && now() - (trip.leftAt || 0) < walkOf(i) * 18000) ok = false;
+    // 上咗車先記得撳：出咗門夠鐘行到車站，人又已經喺條路線後面嘅站附近
+    // （唔可以睇「下一班幾時到」：架車走咗，計出嚟已經係再下一班）
+    if (!ok && l.aseq != null && now() - (trip.leftAt || 0) > walkOf(i) * 60000 && (!trip.p0 || dist(p, trip.p0) > 300)) {
+      const st = S.DB.routeList[l.key]?.stops[l.co] || [];
+      ok = st.slice(l.bseq + 1, l.aseq + 1).some(id => near(p, stopLoc(id), rail ? 350 : 150));
+    }
+  } else if (!ok) {
+    // 落咗車行緊先撳：已經去到下一程嘅車站或者目的地
+    const nx = trip.legs[i + 1];
+    ok = nx ? near(p, stopLoc(nx.board), nx.co === 'mtr' ? 300 : 120) && dist(p, A) > 300 : trip.to?.lat != null && near(p, trip.to, 150) && dist(p, A) > 300;
+  }
+  if (ok) { (trip.seen ||= {})[a + i] = 1; save(); }       // 去過就記低：之後入咗月台冇訊號都撳得
+  return {ok, known: true, d};
+}
+// 即刻攞一次最新位置（地底可能攞唔到，最多等 7 秒）
+const freshPos = () => new Promise(res => {
+  if (!('geolocation' in navigator)) { res(); return; }
+  const to = setTimeout(res, 7000), end = () => { clearTimeout(to); res(); };
+  navigator.geolocation.getCurrentPosition(p => { pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now()}; end(); }, end, {enableHighAccuracy: true, maximumAge: 5000, timeout: 6000});
+});
+const far = d => d >= 1000 ? L(`${(d / 1000).toFixed(1)} 公里`, `${(d / 1000).toFixed(1)} km`) : L(`${Math.max(10, Math.round(d / 10) * 10)} 米`, `${Math.max(10, Math.round(d / 10) * 10)} m`);
+let checking = false;
+async function tryStep(a){
+  if (checking) return;
+  const t = trip, i = t.li, stage = t.stage, l = t.legs[i], stop = stopName(a === 'board' ? l.board : l.alight), same = () => trip === t && t.li === i && t.stage === stage;
+  let r = atStop(a, 20000);
+  // 最近 90 秒內嘅位置離車站好遠，就算一路坐緊車都未到得：即刻講，唔使等定位
+  if (!r.ok) { const q = atStop(a), p = lastPos(FIX_MAX); if (q.known && !q.ok && p && q.d - 650 > (Date.now() - p.at) / 1000 * 20) r = {...q, sure: true}; }
+  if (!r.ok && !r.sure) {
+    checking = true; toast(L('確認緊你嘅位置…', 'Checking where you are…'), 7000);
+    try { await freshPos(); } finally { checking = false; }
+    if (!same()) return;
+    r = atStop(a, 20000);
+  }
+  if (r.ok) { $('toast')?.classList.remove('on'); doStep(a); return; }
+  if (r.known) {
+    toast(a === 'board' ? L(`未到上車位置：離${stop}仲有約 ${far(r.d)}。去到附近先可以撳「我上咗車」`, `Not at the stop yet: ${stop} is about ${far(r.d)} away. Get close, then tap “I’m on board”`)
+      : L(`未到落車位置：離${stop}仲有約 ${far(r.d)}。去到附近先可以撳「我落咗車」`, `Not there yet: ${stop} is about ${far(r.d)} away. Get close, then tap “I’ve got off”`), 6000);
+    paint(true); return;
+  }
+  // 地底或者冇開定位：用時間把關，太早唔俾撳；時間差唔多就問一問先
+  const since = now() - (a === 'board' ? t.leftAt || 0 : t.boardedAt[i] || 0), need = (a === 'board' ? walkOf(i) : rideMin(S.DB.routeList[l.key], l.co, l.bseq, l.aseq)) * 60000;
+  if (since < need * .4) {
+    const m = Math.max(1, Math.round((need - since) / 60000));
+    toast(a === 'board' ? L(`攞唔到位置。按時間計，仲有約 ${m} 分鐘先行到${stop}`, `No location. By time, ${stop} is still about ${m} min away`)
+      : L(`攞唔到位置。按時間計，仲有約 ${m} 分鐘先到${stop}`, `No location. By time, ${stop} is still about ${m} min away`), 6000);
+    return;
+  }
+  $('toast')?.classList.remove('on');
+  openSheet(`<h2 class="sh-title">${a === 'board' ? L(`已經喺${esc(stop)}上咗車？`, `On board at ${esc(stop)}?`) : L(`已經喺${esc(stop)}落咗車？`, `Got off at ${esc(stop)}?`)}</h2><p class="hint">${L('而家攞唔到你嘅位置（例如喺地底），所以要你確認一下。', 'Your location isn’t available (for example underground), so please confirm.')}</p>
+    <div class="sh-btns"><button class="btn-y big" id="stYes" type="button">${a === 'board' ? L('係，上咗車', 'Yes, on board') : L('係，落咗車', 'Yes, got off')}</button><button class="btn-d big" id="stNo" type="button">${L('未', 'Not yet')}</button></div>`, c => {
+    c.querySelector('#stYes').onclick = () => closeSheet(() => { if (same()) doStep(a); });
+    c.querySelector('#stNo').onclick = () => closeSheet();
+  });
+}
+function doStep(a){
+  tapAt = Date.now();
+  if (a === 'board') { trip.stage = 'ride'; trip.boardedAt[trip.li] = now(); save(); watchGps(); paint(); return; }
+  (trip.offAt ||= [])[trip.li] = now();
+  if (trip.li < trip.legs.length - 1) { trip.li++; trip.stage = 'go'; trip.leftAt = now(); }
+  else { trip.stage = 'done'; logDone(trip); }
+  save(); load(); paint();
+}
+
 /* ---------- 畫面 ---------- */
 function paint(force){
   if (!trip) return;
@@ -304,6 +384,9 @@ function paint(force){
     btns = [['finish', 'y', icon.door, L('完成', 'Done')]];
     say = L('到咗目的地', 'You have arrived');
   }
+  // 有可靠位置而又未到：粒掣變淡，下面寫清楚點解
+  const step = btns[0]?.[0], g = step === 'board' || step === 'alight' ? atStop(step) : null, locked = !!g && g.known && !g.ok;
+  if (locked) note = step === 'board' ? L(`去到${stopName(l.board)}附近，先可以撳「我上咗車」`, `Get near ${stopName(l.board)} before tapping “I’m on board”`) : L(`去到${stopName(l.alight)}附近，先可以撳「我落咗車」。喺第二個站落咗？用下面嘅 Plan B`, `Get near ${stopName(l.alight)} before tapping “I’ve got off”. Got off elsewhere? Use Plan B below`);
   if (shiftMsg && now() < shiftUntil) lines.unshift(`<span class="shift">${esc(shiftMsg)}</span>`);
   if (trip.stage === 'prep' || trip.stage === 'go') { const w = wxLine(); if (w) lines.push(w.replace(/^<p /, '<span ').replace(/<\/p>$/, '</span>')); }
   lastSay = say;
@@ -326,7 +409,7 @@ function paint(force){
   const pbTxt = bestB
     ? L(`走咗車／塞車？Plan B：${bestB.legs.map(rname).join(' → ')}（約 ${hhmm(bestB.arriveT)} 到${bSave >= 2 ? `，快 ${bSave} 分鐘` : ''}）`, `Missed / traffic? Plan B: ${bestB.legs.map(rname).join(' → ')} (~${hhmm(bestB.arriveT)}${bSave >= 2 ? `, ${bSave}m faster` : ''})`)
     : L('走咗車／塞車？一鍵搵 Plan B 替代路線', 'Missed bus / traffic? Switch to Plan B');
-  const sig = [label, lines.join('|').replace(/<b class="dyn-m">\d+<\/b>/g, ''), btns.map(b => b[0]).join(','), alert, note, prog, wantWake, lowBatt, S.set.awake, pbKey].join('§');
+  const sig = [label, lines.join('|').replace(/<b class="dyn-m">\d+<\/b>/g, ''), btns.map(b => b[0]).join(',') + locked, alert, note, prog, wantWake, lowBatt, S.set.awake, pbKey].join('§');
   const box = $('trip');
   // 只喺內容真係變咗先成塊重畫；平時每秒淨係換倒數數字，掣唔會被重建（唔會食咗撳掣，讀屏焦點唔會走）
   if (force || sig !== lastSig || !box.querySelector('.trip-big')) {
@@ -348,9 +431,9 @@ function paint(force){
       <div class="${/^[\d:]+$/.test(big) ? 'trip-big flaps' : 'trip-big trip-word'}" aria-hidden="true"></div>
       <p class="sr" aria-live="polite">${esc(srText)}</p>
       <div class="trip-lines">${lines.filter(Boolean).map(x => `<p>${x}</p>`).join('')}</div>
-      ${main ? `<button class="btn-y big" data-a="${main[0]}" type="button">${main[3]}</button>` : ''}
+      ${main ? `<button class="btn-y big${locked ? ' wait' : ''}" data-a="${main[0]}" type="button"${locked ? ' aria-disabled="true"' : ''}>${main[3]}</button>${locked ? `<p class="trip-note why">${esc(note)}</p>` : ''}` : ''}
       ${rest.length ? `<div class="trip-links">${rest.map(([a,,, x]) => `<button class="lk" data-a="${a}" type="button">${x}${a === 'cancel' ? '' : icon.chev}</button>`).join('')}</div>` : ''}
-      ${note ? `<p class="trip-note">${esc(note)}${IOS ? L('。iPhone 鎖咗機就唔會響。', '. iPhone won’t alert while locked.') : ''}</p>` : ''}
+      ${note && !locked ? `<p class="trip-note">${esc(note)}${IOS ? L('。iPhone 鎖咗機就唔會響。', '. iPhone won’t alert while locked.') : ''}</p>` : ''}
       ${wantWake ? `<p class="trip-note">${L('螢幕會保持常亮', 'Screen stays on')}</p>` : lowBatt && awake ? `<p class="trip-note">${L('電量低過 20%，已停用螢幕常亮', 'Battery below 20%. Keep-awake paused')}</p>` : ''}
       <section class="card"><ol class="line" aria-label="${L('行程', 'Journey')}">${prog}</ol></section>
       ${more.length ? `<section class="card trip-more">${more.map(([a, ic, x, hot]) => `<button data-a="${a}" type="button"${hot ? ' class="hot"' : ''}>${ic}<span>${x}</span>${icon.chev}</button>`).join('')}</section>` : ''}
@@ -410,14 +493,9 @@ document.addEventListener('click', e => {
   else if (a === 'buf') { trip.buf = BUFS[(BUFS.indexOf(trip.buf || 0) + 1) % BUFS.length]; store.set('tripBuf', trip.buf); trip.est = []; save(); paint(true); }
   else if (a === 'cancel') cancelTrip();
   else if (a === 'finish') stop();
-  else if (a === 'left') { logTrip(trip); trip.stage = 'go'; trip.leftAt = trip.left0 = now(); trip.pick[0] = chain().legs[0].boardT; logStart(trip, chain().arriveT); pushJob('trip', null); save(); watchGps(); paint(); }
-  else if (a === 'board') { trip.stage = 'ride'; trip.boardedAt[trip.li] = now(); save(); watchGps(); paint(); }
-  else if (a === 'alight') {
-    (trip.offAt ||= [])[trip.li] = now();
-    if (trip.li < trip.legs.length - 1) { trip.li++; trip.stage = 'go'; trip.leftAt = now(); }
-    else { trip.stage = 'done'; logDone(trip); }
-    save(); load(); paint();
-  } else if (a === 'other') other();
+  else if (a === 'left') { logTrip(trip); trip.stage = 'go'; trip.leftAt = trip.left0 = now(); trip.p0 = lastPos(FIX_MAX); trip.pick[0] = chain().legs[0].boardT; logStart(trip, chain().arriveT); pushJob('trip', null); save(); watchGps(); paint(); }
+  else if (a === 'board' || a === 'alight') tryStep(a);
+  else if (a === 'other') other();
   else if (a === 'planb') openPlanB();
 });
 
