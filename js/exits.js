@@ -4,6 +4,7 @@ import {S, store, L, dist, stopLoc} from './core.js';
 
 let X = {};
 export const loadExits = () => fetch('data/exits.json').then(r => r.ok ? r.json() : {}).then(x => { X = x; }).catch(() => {});
+export const allExits = () => Object.values(X).flat();
 // 最近嗰個出口；目的地就係車站本身，或者遠過 1.5 公里就唔講。gps：p 係真實位置，就算好近車站中心都講得
 export function exitNear(sta, p, gps){
   const l = X[sta], c = stopLoc(sta);

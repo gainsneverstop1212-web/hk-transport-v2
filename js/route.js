@@ -556,7 +556,7 @@ export function openRoute(key, focusStop, extraKeys){
       const ll = pts.map(p => [p.lat, p.lng]);
       const casing = window.L.polyline(ll, {color: '#1b1b1a', weight: 9, interactive: false}).addTo(map);
       line = window.L.polyline(ll, {color: col || '#ffc917', weight: 5, interactive: false}).addTo(map);
-      ready.then(() => { if (!path || !pg.isConnected) return; const q = path.map(p => [p.lat, p.lng]); casing.setLatLngs(q); line.setLatLngs(q); drawBuses(); });
+      ready.then(() => { if (!path || !pg.isConnected) return; const q = path.map(p => [p.lat, p.lng]); casing.setLatLngs(q); line.setLatLngs(q); map.fire('names'); drawBuses(); });
       if (S.here) window.L.marker([S.here.lat, S.here.lng], {icon: youIcon(), interactive: false}).addTo(map);
       map.fitBounds(line.getBounds(), {padding: [20, 20]});           // 先睇晒成條路線；撳站先移過去
       drawMarks(); drawBuses();

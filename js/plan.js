@@ -866,7 +866,7 @@ function planMap(o){
         foot(prev, stopLoc(l.board)); prev = stopLoc(l.alight);
         const c = l.co === 'mtr' ? lineColor(r.route) : l.co === 'lightRail' ? lrtColor(r.route) : FERRY.has(l.co) ? '#4aa3df' : coColor(l.co);
         if (st.length) { const line = Lf.polyline(st, {color: c, weight: 6, opacity: .95}).addTo(m); all.push(...st);
-          roadPath(r, l.co).then(x => { if (x && el._map === m) line.setLatLngs(x.pts.slice(x.at[l.bseq], x.at[l.aseq] + 1).map(xy)); });      // 有真實行車路徑就換走直線
+          roadPath(r, l.co).then(x => { if (x && el._map === m) { line.setLatLngs(x.pts.slice(x.at[l.bseq], x.at[l.aseq] + 1).map(xy)); m.fire('names'); } });      // 有真實行車路徑就換走直線
           Lf.marker(st[0], {icon: pin(String(i + 1), 'board', 26)}).bindTooltip(stopName(l.board)).addTo(m);
           Lf.marker(st[st.length - 1], {icon: pin('', 'alight', 16)}).bindTooltip(stopName(l.alight)).addTo(m); }
       });

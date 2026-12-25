@@ -1,5 +1,6 @@
 // 港住走 · 地圖（Leaflet + 地政總署底圖）
 import {S, L as tx, stopLoc, dist, isDark} from './core.js';
+import {labelLayer} from './maplabel.js';
 
 let loading = null;
 export function mapLib(){
@@ -80,8 +81,8 @@ function baseLayer(L, opt){
   return lay;
 }
 const live = new Set();
-// 轉深淺色（自己揀或者手機自動轉）就用新配色重畫
-new MutationObserver(() => live.forEach(b => b._map ? b.redraw() : live.delete(b))).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+// 轉深淺色或者語言就重畫
+new MutationObserver(() => live.forEach(b => b._map ? (b._load ? b._update() : b.redraw()) : live.delete(b))).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'lang']});
 
 // preview：細地圖做預覽，手指上下掃係碌頁面；撳一下先開全螢幕可以拖
 export async function makeMap(el, center, zoom = 17, opt = {}){
@@ -93,8 +94,11 @@ export async function makeMap(el, center, zoom = 17, opt = {}){
     .setView([center.lat, center.lng], zoom);
   m.attributionControl.setPrefix(false);
   const base = baseLayer(L, {maxZoom: 19, attribution: '<a href="https://api.portal.hkmapservice.gov.hk/disclaimer" target="_blank" rel="noopener">© 地政總署</a>'}).addTo(m);
-  live.add(base); m.on('unload', () => live.delete(base));
-  L.tileLayer(`https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/${S.set.lang === 'en' ? 'en' : 'tc'}/WGS84/{z}/{x}/{y}.png`, {maxZoom: 19, className: 'mlab'}).addTo(m);
+  live.add(base); m.on('unload', () => { live.delete(base); live.delete(names); });
+  // 地名：清晰文字版；攞唔到先用返官方圖片版
+  if (!m.getPane('names')) { const n = m.createPane('names'); n.style.zIndex = 450; n.style.pointerEvents = 'none'; }
+  const names = labelLayer(L, () => { if (!live.has(names)) return; live.delete(names); names.remove(); L.tileLayer(`https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/${S.set.lang === 'en' ? 'en' : 'tc'}/WGS84/{z}/{x}/{y}.png`, {maxZoom: 19, className: 'mlab'}).addTo(m); });
+  live.add(names); names.addTo(m);
   L.control.zoom({position: 'bottomright'}).addTo(m);
   // 地政總署地圖伺服器間中冇回應：講明係底圖問題，唔好剩返一片灰
   const say = () => { if (el._map !== m || el.querySelector('.map-off')) return; const n = document.createElement('p'); n.className = 'map-off'; n.setAttribute('role', 'status'); n.textContent = tx('底圖暫時載入唔到，路線同車站位置照樣準', 'Map background unavailable. Route and stops are still correct'); el.append(n); };
