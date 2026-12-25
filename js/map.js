@@ -1,5 +1,5 @@
 // 港住走 · 地圖（Leaflet + 地政總署底圖）
-import {S, stopLoc, dist} from './core.js';
+import {S, L as tx, stopLoc, dist} from './core.js';
 
 let loading = null;
 export function mapLib(){
@@ -31,11 +31,15 @@ export async function makeMap(el, center, zoom = 17, opt = {}){
     dragging: !opt.preview, touchZoom: !opt.preview, doubleClickZoom: !opt.preview, scrollWheelZoom: !opt.preview, boxZoom: !opt.preview, keyboard: !opt.preview, inertia: true, bounceAtZoomLimits: false})
     .setView([center.lat, center.lng], zoom);
   m.attributionControl.setPrefix(false);
-  L.tileLayer('https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/{z}/{x}/{y}.png', {
+  const base = L.tileLayer('https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '<a href="https://api.portal.hkmapservice.gov.hk/disclaimer" target="_blank" rel="noopener">© 地政總署</a>'
   }).addTo(m);
   L.tileLayer(`https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/${S.set.lang === 'en' ? 'en' : 'tc'}/WGS84/{z}/{x}/{y}.png`, {maxZoom: 19, className: 'lbl'}).addTo(m);
   L.control.zoom({position: 'bottomright'}).addTo(m);
+  // 地政總署地圖伺服器間中冇回應：講明係底圖問題，唔好剩返一片灰
+  const say = () => { if (el._map !== m || el.querySelector('.map-off')) return; const n = document.createElement('p'); n.className = 'map-off'; n.setAttribute('role', 'status'); n.textContent = tx('底圖暫時載入唔到，路線同車站位置照樣準', 'Map background unavailable. Route and stops are still correct'); el.append(n); };
+  const t0 = setTimeout(say, 6000);
+  base.on('tileload', () => { clearTimeout(t0); el.querySelector('.map-off')?.remove(); });
   el._map = m;
   setTimeout(() => m.invalidateSize(), 60);
   return m;

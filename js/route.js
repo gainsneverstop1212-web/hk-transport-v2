@@ -1,12 +1,13 @@
 // 港住走 · 路線搜尋 + 路線詳情
 import {S, $, esc, store, L, nm, now, doorMin, reachMin, goText, mins, hhmm, routeTiles, lineTiles, lrtTiles, lrtColor, tilesFor, LINES, coTag, coName, lineName, lineColor, darkText, stopLoc, stopName,
-  coColor, routeLabel, dist, walkMin, serviceInfo, stopServiceInfo, rideMin, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin,
-  isSpecialSvc, variantNote, routeVariants, gmbDesc} from './core.js';
-import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
+  coColor, routeLabel, dist, walkMin, serviceInfo, stopServiceInfo, rideMin, roadF, cumTimes, fareAt, legFare, adjustFare, money, FERRY, icon, toast, stopsWithin,
+  isSpecialSvc, nextDepAfter, variantNote, routeVariants, gmbDesc} from './core.js';
+import {cycle, etaFor, mtrBoard, lrtBoard, ttEst} from './eta.js';
 import {holding, openPage, starBtn, toggleFav, isFav, on, openSheet, closeSheet, addLayer, back} from './ui.js';
 import {makeMap, pin, youIcon, roadPath} from './map.js';
 import {isRoad, jamMin, loadTraffic} from './traffic.js';
 import {startTrip, rideSheet} from './trip.js';
+import {planTo} from './plan.js';
 
 const FILTERS = [['all', '全部', 'All', null], ['bus', '巴士', 'Bus', ['kmb', 'ctb', 'nlb', 'lrtfeeder']], ['gmb', '小巴', 'Minibus', ['gmb']],
   ['mtr', '港鐵', 'MTR', ['mtr']], ['lrt', '輕鐵', 'Light Rail', ['lightRail']], ['tram', '電車', 'Tram', ['tram']], ['ferry', '渡輪', 'Ferry', [...FERRY]]];
@@ -219,7 +220,7 @@ function draw(){
     const rawRec = store.get('recentRoutes', []);
     const rec = (Array.isArray(rawRec) ? rawRec : []).filter(k => S.DB.routeList[k]);
     // 日日查同一條線嘅人：最近睇過擺最頂，唔使再打號碼
-    list.innerHTML = (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.slice(0, filt === 'all' ? 4 : 12).map(k => itemHtml(k)).join('') : '') + (filt === 'all' ? railShortcuts() : '') + (rec.length ? '' : `<p class="hint">${L('用下面嘅鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
+    list.innerHTML = (rec.length ? `<p class="lbl pad">${L('最近睇過', 'Recent')}</p>` + rec.slice(0, filt === 'all' ? 4 : 12).map(k => itemHtml(k)).join('') : '') + (filt === 'all' ? railShortcuts() : '') + (rec.length ? '' : `<p class="hint">${L('用鍵盤輸入巴士或者小巴號碼。只會亮起有路線嘅數字同字母。', 'Type a bus or minibus number below. Only keys that lead to a real route light up.')}</p>`);
     return;
   }
   // 次序：號碼完全一樣排先 → 號碼 → 專營巴士（九巴、城巴）先過小巴 → 正常班先過特別班
@@ -326,7 +327,7 @@ export function openRoute(key, focusStop, extraKeys){
   if (sel < 0 && focusStop) for (const c of r.co) { const i = (r.stops[c] || []).indexOf(focusStop); if (i >= 0) sel = i; }
   if (sel < 0 && S.here) { let best = 1500; stops.forEach((id, i) => { const d = dist(S.here, stopLoc(id) || S.here); if (d < best && i < stops.length - 1) { best = d; sel = i; } }); }
   const nearest = sel;                         // 只係標示最近嘅站，唔會自動當上車站
-  let board = null, alight = null, etas = null, timer = null, map = null, line = null;
+  let early = false, board = null, alight = null, etas = null, timer = null, map = null, line = null;
   const si = serviceInfo(r), mtr = co === 'mtr', rail = mtr || co === 'lightRail';
   const col = mtr ? lineColor(r.route) : co === 'lightRail' ? lrtColor(r.route) : null, dark = mtr ? darkText(r.route) : co === 'lightRail' && ['615', '705', '614P', '614'].includes(r.route.replace('*', ''));
   const opp = findOpposite(key, r, co);
@@ -377,8 +378,18 @@ export function openRoute(key, focusStop, extraKeys){
     else if (e.target.closest('[data-nxgo]') && sel >= 0) begin(sel, null);
   };
   const walkTo = i => S.here ? walkMin(dist(S.here, stopLoc(stops[i]))) : 0;
-  const begin = (b, a) => { const door = S.here ? doorMin(S.here) : 0;   // 落樓＋等𨋢，同附近頁、規劃頁一致
-    startTrip({from: S.here ? {lat: S.here.lat, lng: S.here.lng, label: S.here.label} : null, walk0: walkTo(b) + door, door,
+  const kmTo = m => m >= 1000 ? L(`${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`) : L(`${Math.round(m)} 米`, `${Math.round(m)} m`);
+  // 個站遠過 3 公里：唔可以叫人「行 428 分鐘」，先問想點
+  const begin = (b, a) => {
+    const d = S.here ? dist(S.here, stopLoc(stops[b]) || S.here) : 0; if (d < 3000) return begin1(b, a, S.here);
+    openSheet(`<h2 class="sh-title">${L(`${esc(stopName(stops[b]))} 離你 ${kmTo(d)}`, `${esc(stopName(stops[b]))} is ${kmTo(d)} away`)}</h2><p class="hint">${L('行路去唔到。可以計埋點搭車去呢個站，或者淨係倒數架車幾時到站。', 'Too far to walk. Plan how to get there, or just count down to the arrival at that stop.')}</p>
+      <div class="sh-btns"><button class="btn-y big" id="farPlan" type="button">${L('計埋點去呢個站', 'Plan how to get there')}</button><button class="btn-d big" id="farGo" type="button">${L('淨係倒數到站', 'Just count down')}</button></div>`, c => {
+      c.querySelector('#farPlan').onclick = () => closeSheet(() => pg.close(() => planTo({label: stopName(stops[b]), ...stopLoc(stops[b])})));
+      c.querySelector('#farGo').onclick = () => closeSheet(() => begin1(b, a, null));
+    });
+  };
+  const begin1 = (b, a, here) => { const door = here ? doorMin(here) : 0;   // 落樓＋等𨋢，同附近頁、規劃頁一致
+    startTrip({from: here ? {lat: here.lat, lng: here.lng, label: here.label} : null, walk0: here ? walkTo(b) + door : 0, door,
       legs: [{key, co, board: stops[b], bseq: b, alight: a != null ? stops[a] : null, aseq: a}], walkEnd: 0,
       to: a != null ? {label: stopName(stops[a]), ...stopLoc(stops[a])} : null}); };
   function paintNext(){
@@ -388,7 +399,7 @@ export function openRoute(key, focusStop, extraKeys){
     // 邊班趕得切：同首頁附近車站用返同一個計法
     const need = d == null || d >= 3000 || last ? 0 : reachMin(d), up = (etas?.list || []).filter(e => mins(e.t) >= 0), ok = up.find(e => mins(e.t) >= need);
     const adv = !need || !up.length || (ok && mins(ok.t) >= 60) ? '' : ok ? `<p class="nx-go"><b>${goText(mins(ok.t) - need)}</b>${L(`，趕 ${hhmm(ok.t)} 嗰班`, ` for the ${hhmm(ok.t)}`)}</p>` : `<p class="nx-go">${L(`去到要 ${need} 分鐘，暫時嘅班次趕唔切`, `${need} min away. Too far for these departures`)}</p>`;
-    el.innerHTML = `<div class="nx-h"><div><h2>${esc(stopName(id))}</h2><p>${[sel === nearest && S.here ? L('最近你', 'Nearest to you') : '', d != null && d < 3000 ? (door ? L(`落樓 ${door} + 行 ${walkTo(sel)} 分鐘`, `${door} min lift + ${walkTo(sel)} min walk`) : L(`行 ${walkTo(sel)} 分鐘`, `${walkTo(sel)} min walk`)) : ''].filter(Boolean).join(' · ')}</p></div>${last ? '' : starBtn(favSpec(id, sel).fid, r.route + ' ' + stopName(id))}</div>
+    el.innerHTML = `<div class="nx-h"><div><h2>${esc(stopName(id))}</h2><p>${[sel === nearest && S.here ? L('最近你', 'Nearest to you') : '', d != null && d >= 3000 ? L(`離你 ${kmTo(d)}`, `${kmTo(d)} away`) : d != null ? (door ? L(`落樓 ${door} + 行 ${walkTo(sel)} 分鐘`, `${door} min lift + ${walkTo(sel)} min walk`) : L(`行 ${walkTo(sel)} 分鐘`, `${walkTo(sel)} min walk`)) : ''].filter(Boolean).join(' · ')}</p></div>${last ? '' : starBtn(favSpec(id, sel).fid, r.route + ' ' + stopName(id))}</div>
       <div class="st-etas">${last ? `<span class="none">${L('呢度係總站，揀返之前嘅站上車', 'Last stop. Pick an earlier one to board')}</span>` : etaHtml()}</div>${adv}
       ${last || board != null ? '' : `<button class="btn-y big" type="button" data-nxgo>${L('出門倒數', 'Countdown')}</button>`}`;
   }
@@ -421,14 +432,16 @@ export function openRoute(key, focusStop, extraKeys){
   function paint(){
     if (holding(paint)) return;
     paintNext();
-    list.innerHTML = stops.map((id, i) => {
+    const cut = early || nearest < 5 || (sel >= 0 && sel < nearest) || board != null && board < nearest ? 0 : nearest - 2;      // 你行到去之前嗰啲站：收埋先
+    list.innerHTML = (cut ? `<li class="st-early"><button class="lk" type="button" data-early>${L(`前面仲有 ${cut} 個站`, `${cut} earlier stops`)}${icon.down}</button></li>` : '') + stops.map((id, i) => {
+      if (i < cut) return '';
       const f = rail ? railFare(i) : adjustFare(fareAt(r, i), co, r.route), c = cum(i), isSel = i === sel;
       const bd = rail ? badges.get(id) : '';
       const stSi = isSel ? stopServiceInfo(r, co, i) : null;
       return `<li class="${isSel ? 'open' : ''}${i === board ? ' board' : ''}${i === alight ? ' alight' : ''}${bd ? ' xfer' : ''}${i === nearest && S.here ? ' near' : ''}" data-i="${i}">
         <button class="st-btn" type="button" aria-expanded="${isSel}"><span class="st-n">${rail ? '' : i + 1}</span><span class="st-name">${esc(stopName(id))}${rail && other(id) ? `<small class="st-en">${esc(other(id))}</small>` : ''}${bd ? `<span class="xbs">${bd}</span>` : ''}</span>
         <span class="st-m">${i === board ? `<em class="tag y">${L('上車', 'Board')}</em>` : i === alight ? `<em class="tag w">${L('落車', 'Alight')}</em>` : c != null ? `+${c}′` : i === nearest && S.here && rail ? `<em class="tag n">${L('最近', 'Near')}</em>` : ''}${f != null && (rail || i < stops.length - 1) ? `<small>${money(f)}</small>` : ''}</span></button>
-        ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>${stSi ? `<p class="st-hrs${stSi.nearLast ? ' warn' : ''}">${L('此站頭班', 'First here')} ${stSi.approx ? '≈' : ''}${stSi.first} · ${L('尾班', 'Last')} ${stSi.approx ? '≈' : ''}${stSi.overnight ? L('翌日 ', 'next day ') : ''}${stSi.last}${stSi.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
+        ${isSel ? `<div class="st-x"><div class="st-etas">${etaHtml()}</div>${stSi ? `<p class="st-hrs${stSi.nearLast ? ' warn' : ''}">${L('此站頭班', 'First here')} ${stSi.approx ? '≈' : ''}${stSi.first} · ${L('尾班', 'Last')} ${stSi.approx ? '≈' : ''}${stSi.overnight ? L('翌日 ', 'next day ') : ''}${stSi.last}${stSi.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}${stSi.night ? ' · ' + L('今晚通宵行車', 'running all night tonight') : ''}</p>` : ''}
           <div class="st-acts">${i < stops.length - 1 && i !== board ? `<button class="${board != null && i > board ? 'btn-d' : 'btn-y'} sm" data-board type="button">${L('喺度上車', 'Board here')}</button>` : ''}${board != null && i > board ? `<button class="btn-y sm" data-alight type="button">${L('喺度落車', 'Alight here')}</button>` : ''}${i > 0 ? `<button class="btn-d sm" data-ride type="button">${L('到站叫我落車', 'Alert me here')}</button>` : ''}${rail ? `<button class="btn-d sm" data-sta type="button">${L('全站班次', 'All trains here')}</button>` : ''}</div></div>` : ''}
       </li>`;
     }).join('');
@@ -473,10 +486,13 @@ export function openRoute(key, focusStop, extraKeys){
     const res = await Promise.all(jobs);
     if (at !== sel) return;
     etas = {list: res.flatMap(x => x.list).sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000), note: res.map(x => x.note).find(Boolean), err: res.every(x => x.err)};
+    if (etas.err && !etas.list.length) etas.list = ttEst([{key, co, seq: at}]);
+    else if (!etas.list.length && (!etas.note || /60/.test(etas.note)) && !rail) { const t = nextDepAfter(r, co, at, now()); if (t && t - now() < 16 * 3600e3) etas.note = L(`下一班 ${hhmm(t)}（時間表）`, `Next ${hhmm(t)} (timetable)`); }
     paint();
   }
   list.onclick = e => {
     const li = e.target.closest('li'); if (!li) return;
+    if (e.target.closest('[data-early]')) { early = true; paint(); return; }
     const i = +li.dataset.i;
     if (e.target.closest('[data-sta]')) { stationSheet(stops[i], co); return; }
     if (e.target.closest('[data-ride]')) { rideSheet(key, co, stops, i); return; }
@@ -497,7 +513,7 @@ export function openRoute(key, focusStop, extraKeys){
     const c = cumTimes(r, co);
     for (const e of etas.list) {
       if (e.sched || buses.length >= 4) continue;
-      const want = c[sel] - (e.t - now()) / 60000;
+      const want = c[sel] - (e.t - now()) / 60000 / roadF(co);
       if (want < 0 || want > c[sel] + 1) continue;                  // 未開出
       let k = 0; while (k < sel - 1 && c[k + 1] < want) k++;
       const f = Math.min(1, Math.max(0, (want - c[k]) / (c[k + 1] - c[k] || 1)));

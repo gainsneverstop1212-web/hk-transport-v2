@@ -1,6 +1,6 @@
 // 港住走 · 散水時間：一班人喺出面，逐個計今晚最遲幾點要走先有車返屋企
 // 冇伺服器：朋友住邊只會存喺你部機，分享嘅連結只有聚會地點
-import {S, $, esc, store, L, hhmm, now, dist, inHK, icon, toast, tilesFor, setFlaps, routeLabel} from './core.js';
+import {inText, S, $, esc, store, L, hhmm, now, dist, inHK, icon, toast, tilesFor, setFlaps, routeLabel} from './core.js';
 import {openPage, back, on, emit, places} from './ui.js';
 import {lastTonight, nightOf, planTo} from './plan.js';
 import {pickPlace} from './saved.js';
@@ -72,11 +72,11 @@ function draw(){
   const ae = document.activeElement; if (ae?.dataset?.n != null && pg.contains(ae)) return;       // 打緊名就唔好重畫
   const v = venue(), first = ahead()[0], solo = !out.people.length, busy = [...res.values()].some(x => x.busy), d = new Date(nightOf() - 36e5 + 288e5).toISOString();
   const head = first ? `<p class="lbl">${solo ? L('你最遲要走', 'Leave by') : L(`${esc(first.r.name)}最早要走`, `First to leave: ${esc(first.r.name)}`)}</p>
-      <h1 class="lst-t"><span class="sr">${hhmm(first.x.t)}</span><span class="flaps" aria-hidden="true" id="lcT"></span></h1><p class="lst-s">${minsTo(first.x.t) < 60 ? L(`仲有 ${Math.max(0, minsTo(first.x.t))} 分鐘`, `${Math.max(0, minsTo(first.x.t))} min left`) : L(`仲可以坐 ${Math.floor(minsTo(first.x.t) / 60)} 小時 ${minsTo(first.x.t) % 60} 分鐘`, `${Math.floor(minsTo(first.x.t) / 60)} h ${minsTo(first.x.t) % 60} min left`)}</p>`
+      <h1 class="lst-t"><span class="sr">${hhmm(first.x.t)}</span><span class="flaps" aria-hidden="true" id="lcT"></span></h1><p class="lst-s">${minsTo(first.x.t) >= 360 ? L('今晚計，仲有大把時間', 'For tonight. Plenty of time left') : minsTo(first.x.t) < 60 ? L(`仲有 ${Math.max(0, minsTo(first.x.t))} 分鐘`, `${Math.max(0, minsTo(first.x.t))} min left`) : L(`仲可以坐 ${Math.floor(minsTo(first.x.t) / 60)} 小時 ${minsTo(first.x.t) % 60} 分鐘`, `${Math.floor(minsTo(first.x.t) / 60)} h ${minsTo(first.x.t) % 60} min left`)}</p>`
     : `<h1 class="mt-t">${busy ? L('計緊幾點要走…', 'Working it out…') : L('今晚幾點要走？', 'When must you leave?')}</h1>`;
   pg.innerHTML = `<header class="pg-h stuck"><button class="round" data-l="back" type="button" aria-label="${L('返回', 'Back')}">${icon.back}</button><b>${L('散水時間', 'Last call')}</b></header>
   <div class="wrap narrow">${head}
-    <div class="mt-c"><button class="btn-d" type="button" data-l="place">${icon.pin}<span>${v ? L('喺 ', 'At ') + esc(v.label) : L('你哋喺邊度？', 'Where are you?')}</span></button></div>
+    <div class="mt-c"><button class="btn-d" type="button" data-l="place">${icon.pin}<span>${v ? L('喺 ', 'At ') + esc(inText(v.label)) : L('你哋喺邊度？', 'Where are you?')}</span></button></div>
     ${SPECIAL.includes(d.slice(5, 10)) || SPECIAL.includes(d.slice(0, 10)) ? `<p class="wx wx-amber"><span>${L('今晚港鐵可能加開夜車，以官方公布為準。', 'The MTR may run extra late trains tonight. Check the official notice.')}</span></p>` : ''}
     <section class="card"><ul class="mt-l">${rows().map(rowHtml).join('')}</ul><button class="btn-d sm" type="button" data-l="add">${L('加朋友', 'Add a friend')}</button></section>
     ${v ? `<button class="btn-y big" type="button" data-l="share">${icon.share}<span>${L('分享俾朋友', 'Share')}</span></button>` : ''}

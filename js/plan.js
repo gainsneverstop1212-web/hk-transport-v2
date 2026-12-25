@@ -1,8 +1,9 @@
 // 港住走 · 點對點規劃：逐輪搜尋（最多搭 4 程車，即轉 3 次），再用實時到站計準時間
-import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, railNight, railRuns, nightRailSig, legFare, railFare, money, stopLoc, stopName,
+import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorInfo, rideMin, roadF, cumTimes, avgWait, railNext, hasFreq, runningAt, railOpenAt, railNextOpen, railNight, railRuns, nightRailSig, legFare, railFare, money, stopLoc, stopName,
   hhmm, mins, now, toast, guessDep, lastDepBefore, waitAfter, sameFareZone, isMtrStation, mtrXferMin, mtrTip, isAirportBus, tilesFor, routeLabel, routeTiles, lineTiles, coName, lineName, lineColor, lrtColor, coColor, icon, FERRY, hkMidnight} from './core.js';
 import {nightRailCheck, cycle, etaFor} from './eta.js';
 import {isRoad, jamMin, tunnelJam, loadTraffic} from './traffic.js';
+import {taxiRow, openTaxi} from './hail.js';
 import {attachPicker, go, on, places, placeList, savePlaces, openSheet} from './ui.js';
 import {makeMap, pin, roadPath} from './map.js';
 import {startTrip} from './trip.js';
@@ -60,12 +61,12 @@ function raptor(O, dMap, ban, t0){
     }
     const newly = new Set();
     for (const [qk, s0] of Q) {
-      const i0 = qk.lastIndexOf('|'), key = qk.slice(0, i0), co = qk.slice(i0 + 1), r = rt(key), st = r.stops[co], c = cumTimes(r, co);
+      const i0 = qk.lastIndexOf('|'), key = qk.slice(0, i0), co = qk.slice(i0 + 1), r = rt(key), st = r.stops[co], c = cumTimes(r, co), nf = roadF(co, t0);
       let board = null;
       for (let i = s0; i < st.length; i++) {
         const sid = st[i];
         if (board) {
-          const ta = board.t + (c[i] - c[board.seq]);
+          const ta = board.t + (c[i] - c[board.seq]) * nf;
           if (ta < Math.min(star.get(sid) ?? Infinity, bestDest) && aelOk(r, st[board.seq], sid)) {
             cur.set(sid, {t: ta, p: {type: 'ride', key, co, bstop: st[board.seq], bseq: board.seq, aseq: i}});
             star.set(sid, ta); newly.add(sid);
@@ -73,7 +74,7 @@ function raptor(O, dMap, ban, t0){
           }
         }
         const pv = prev.get(sid);
-        if (pv && i < st.length - 1) { const tr = pv.t + (k > 1 ? 2 : 0), tb = tr + waitAfter(r, co, i, t0 + tr * 60000); if (!board || tb < board.t + (c[i] - c[board.seq])) board = {seq: i, t: tb}; }
+        if (pv && i < st.length - 1) { const tr = pv.t + (k > 1 ? 2 : 0), tb = tr + waitAfter(r, co, i, t0 + tr * 60000); if (!board || tb < board.t + (c[i] - c[board.seq]) * nf) board = {seq: i, t: tb}; }
       }
     }
     for (const s of [...newly]) {
@@ -102,7 +103,7 @@ function rebuild(best, k, sid, dEnd){
   const o = best[0].get(s); if (!o) return null;
   return {legs, walk0: o.p.w, walkEnd};
 }
-const estOf = (o, t0) => { let t = o.walk0; o.legs.forEach((l, i) => { const r = rt(l.key); t += (l.walk || 0) + (i ? 2 : 0); t += waitAfter(r, l.co, l.bseq, t0 + t * 60000) + rideMin(r, l.co, l.bseq, l.aseq); }); return t + o.walkEnd; };
+const estOf = (o, t0) => { let t = o.walk0; o.legs.forEach((l, i) => { const r = rt(l.key); t += (l.walk || 0) + (i ? 2 : 0); t += waitAfter(r, l.co, l.bseq, t0 + t * 60000) + rideMin(r, l.co, l.bseq, l.aseq, t0 + t * 60000); }); return t + o.walkEnd; };
 
 const yieldUI = () => new Promise(r => setTimeout(r, 0));
 const planCache = new Map();
@@ -117,6 +118,9 @@ const noTimetable = (r, t, lenient) => {
   const day = minDay(t) >= 360 && minDay(t) < 1380;
   return !(day && (lenient || r.co[0] === 'lrtfeeder'));
 };
+// 節日、馬場、演唱會、球賽散場先開嘅巴士（例如 PN12、872X、101R），又冇時間表：一定要見到實時班次先算有車
+const EVENT_NO = /^(?:PN|PB|SP|NB|R)\d|\d[RS]$|^8(?:48|68|69|7\d|8\d|9\d)/, EVENT_AT = /馬場|體育館|體育園|博覽館|迪士尼/;
+const eventOnly = r => !hasFreq(r) && /^(?:kmb|ctb|nlb)$/.test(r.co[0]) && (EVENT_NO.test(r.route) || EVENT_AT.test((r.orig?.zh || '') + (r.dest?.zh || '')));
 const isFuture = t => t - now() > 45 * 60000;            // 遲過 45 分鐘：實時到站用唔到，改用時間表
 const isDark = t => minDay(t) < 360 || minDay(t) >= 1380;
 // 深夜「而家出發」：冇時間表嘅日間線、觀光巴士、馬場線會霸晒候選位，之後先發現冇車，結果一個方案都冇。先唔考慮，真係搵唔到先放寬
@@ -124,7 +128,7 @@ function bannedAt(t, lenient, fut){
   const b = Math.floor(t / 900e3) + (fut ? 'f' : '') + (lenient ? 'l' : '') + nightRailSig();
   if (!banCache.has(b)) {
     const out = new Set();
-    for (const [key, r] of Object.entries(S.DB.routeList)) if ((!runningAt(r, t) && !runningAt(r, t + 1800e3)) || ((fut || (isDark(t) && !lenient)) && noTimetable(r, t, lenient))) out.add(key);
+    for (const [key, r] of Object.entries(S.DB.routeList)) if ((fut && eventOnly(r)) || (!runningAt(r, t) && !runningAt(r, t + 1800e3)) || ((fut || (isDark(t) && !lenient)) && noTimetable(r, t, lenient))) out.add(key);
     banCache.clear(); banCache.set(b, out);
   }
   return banCache.get(b);
@@ -205,7 +209,7 @@ const xferOf = (o, i) => { const l = o.legs[i]; return i > 0 && !l.walk && l.co 
 function latestStart(o, by){
   let t = by - o.walkEnd * 60000;
   for (let i = o.legs.length - 1; i >= 0; i--) {
-    const l = o.legs[i], r = rt(l.key), b = t - rideMin(r, l.co, l.bseq, l.aseq) * 60000;
+    const l = o.legs[i], r = rt(l.key), b = t - rideMin(r, l.co, l.bseq, l.aseq, t) * 60000;
     if (l.co === 'mtr' || l.co === 'lightRail') { if (!railRuns(r, b)) return null; t = b - avgWait(r, l.co, b) * 60000; }
     else if (hasFreq(r)) { t = lastDepBefore(r, l.co, l.bseq, b); if (t == null || b - t > 2.5 * 3600e3) return null; }
     else t = b - avgWait(r, l.co, b) * 60000;
@@ -222,7 +226,7 @@ const isNight = l => /^NA?\d/.test(rt(l.key).route);
 export function latestTonight(o){
   let lim = nightOf() + 5 * 3600e3;
   for (let i = o.legs.length - 1; i >= 0; i--) {
-    const l = o.legs[i], r = rt(l.key), b = lim - rideMin(r, l.co, l.bseq, l.aseq) * 60000; let t;
+    const l = o.legs[i], r = rt(l.key), b = lim - rideMin(r, l.co, l.bseq, l.aseq, lim) * 60000; let t;
     if (l.co === 'mtr' || l.co === 'lightRail') t = Math.min(railCut(l), b) - avgWait(r, l.co, nightOf() - 1800e3) * 60000;
     else { t = lastDepBefore(r, l.co, l.bseq, b); if (t == null) return null; if (l.bseq) t -= 4 * 60000; }       // 中途站係估計時間，架車可能早到
     lim = t - (i ? (l.walk || 0) + xferOf(o, i) + 3 : 0) * 60000;
@@ -261,6 +265,15 @@ async function etaBy(memo, l, r){
   if (res.err) memo.bad = (memo.bad || 0) + 1; else memo.good = (memo.good || 0) + 1;
   return res;
 }
+// 九巴、城巴：直接問落車站嘅官方到站時間，搵返同一架車（最接近預計嗰班）。已經計埋塞車，準過自己估
+// 列出嚟嘅三班全部早過預計好多：我哋嗰架未出現喺名單，唔好對錯車
+async function offArr(memo, l, r, boardT, est){
+  if (!/^(?:kmb|ctb)$/.test(l.co) || est < 8 * 60000 || boardT - now() > 40 * 60000 || l.aseq >= r.stops[l.co].length) return null;
+  const want = boardT + est, lo = want - Math.max(4 * 60000, est * .25), hi = want + Math.max(8 * 60000, est * .6);      // 塞車可以遲好多，但唔會早好多
+  const all = (await etaBy(memo, {co: l.co, board: l.alight, bseq: l.aseq}, r)).list.filter(e => !e.sched), a = all.filter(e => e.t >= lo && e.t <= hi); if (!a.length) return null;
+  const b = a.reduce((x, y) => Math.abs(y.t - want) < Math.abs(x.t - want) ? y : x);
+  return b === all[all.length - 1] && all.length > 2 && b.t < want - 3 * 60000 ? null : b.t;
+}
 async function refine(o, memo, at){
   const t0 = at || now(), future = !!at && isFuture(at);
   let t = t0 + o.walk0 * 60000; o.times = []; o.unsure = false; o.dead = false; o.jam = 0; o.tun = null; o.timetable = !!future;
@@ -290,7 +303,7 @@ async function refine(o, memo, at){
       if (tt) boardT = tt;
       // 冇時間表又冇實時班次：有得查實時嘅公司話冇車，就係冇車，唔好估
       else if (!hasFreq(r) && !future && !res.err && !res.list.length && HAS_ETA.has(l.co)) { o.dead = true; boardT = t + avgWait(r, l.co, t) * 60000; }
-      else if (noTimetable(r, t, true)) { o.dead = true; boardT = t + avgWait(r, l.co, t) * 60000; }      // 深夜冇時間表又冇實時：唔好估
+      else if (eventOnly(r) || noTimetable(r, t, true)) { o.dead = true; boardT = t + avgWait(r, l.co, t) * 60000; }      // 深夜冇時間表又冇實時：唔好估
       else if (runningAt(r, t) && !(res.note && !res.err && !res.list.length)) boardT = t + avgWait(r, l.co, t) * 60000;
       else { o.dead = true; boardT = t + avgWait(r, l.co, t) * 60000; }
       o.unsure = true;
@@ -299,7 +312,9 @@ async function refine(o, memo, at){
     const road = !future && isRoad(l.co) && boardT - now() < 3600e3, jam = road ? jamMin(r, l.co, l.bseq, l.aseq) : 0, tn = road ? tunnelJam(r, l.co, l.bseq, l.aseq) : null;
     if (tn && (!o.tun || tn.add > o.tun.add)) o.tun = tn;
     o.jam += jam;
-    const ride = (rideMin(r, l.co, l.bseq, l.aseq) + jam) * 60000;
+    const base = rideMin(r, l.co, l.bseq, l.aseq, boardT); let ride = (base + jam) * 60000; l.rq = 0;
+    const off = memo?.fine && live ? await offArr(memo, l, r, boardT, ride) : null;
+    if (off) { ride = off - boardT; l.rq = ride / 60000 / base; }
     o.times.push({jam, boardT, live, alightT: boardT + ride, plat: c?.plat || null});
     t = boardT + ride;
   }
@@ -311,6 +326,18 @@ async function refine(o, memo, at){
   o.fare = fare; o.fareUnknown = unknown;
   o.walkSum = o.walk0 - (o.door || 0) + o.walkEnd + o.legs.reduce((a, l) => a + (l.walk || 0) + (l.xferMin || 0), 0);   // 落樓等𨋢唔計做行路
   return o;
+}
+
+// 「走甩咗會點」：遲咗出門、第一班搭唔到。同一條路線等下一班，或者改搭其他仲趕得切嘅方案，邊個早到就揀邊個
+// 回傳 {o, late}：late = 比原本遲幾多分鐘到；搵唔到就 null
+export async function missPlan(o, opts, memo0){
+  if (!o?.legs?.length || !o.times?.[0]) return null;
+  const from = Math.max(now(), o.leaveT) + 120000, memo = memo0 || cycle();      // 用返啱啱問過嘅班次，唔使再上網
+  const x = {...o, legs: o.legs.map(l => ({...l}))}; let best = null;
+  await refine(x, memo, Math.max(from, o.times[0].boardT + 60000 - o.walk0 * 60000)).catch(() => { x.dead = true; });
+  if (!x.dead && x.times[0].boardT > o.times[0].boardT + 45000) best = x;
+  for (const y of opts) if (y !== o && y.legs.length && y.leaveT >= from && (!best || y.arriveT < best.arriveT)) best = y;
+  return best ? {o: best, same: best === x, late: Math.round((best.arriveT - o.arriveT) / 60000)} : null;
 }
 
 // 車費分組：連續幾程港鐵只收一次，由第一個站計到最後一個站（中環↔香港、尖沙咀↔尖東行路轉綫都當同一程）；有機場快綫就唔知車費
@@ -372,7 +399,7 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
   await opt.road;
   const memo = Object.assign(cycle(), {hot: !!opt.wait, until: opt.wait ? Date.now() + opt.wait : 0});
   await Promise.all(pick.map(o => { const a = opt.arriveBy ? Math.max(now(), opt.arriveBy - o.walk0 * 60000) : opt.at || now(); return o.walkOnly ? Object.assign(o, {times: [], arriveT: a + o.walk0 * 60000, leaveT: a, fare: 0, walkSum: o.walk0 - (o.door || 0), fareUnknown: false, timetable: !!opt.at || !!opt.arriveBy}) : opt.arriveBy ? refineBy(o, memo, opt.arriveBy) : refine(o, memo, opt.at); }));
-  opt.failed = !!memo.bad && !memo.good; opt.missed = opt.failed || !!memo.late;       // 全部攞唔到；有啲等唔切
+  opt.memo = memo; opt.failed = !!memo.bad && !memo.good; opt.missed = opt.failed || !!memo.late;       // 全部攞唔到；有啲等唔切
   let alive = pick.filter(o => !o.dead);
   if (opt.noAirport) {
     const nonAir = alive.filter(o => !o.legs.some(l => isAirportBus(rt(l.key))));
@@ -384,7 +411,13 @@ async function tryPlan(from, to, limit, opt, sort, at0, lenient){
     return tidy(alive, 'arrive').slice(0, limit);
   }
   // 寧願只列一兩個好方案，都唔好用又慢又貴嘅湊夠數
-  return tidy(alive, sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
+  const top = tidy(alive, sort, opt.loose).sort(SORTS[sort] || SORTS.fast).slice(0, limit);
+  if (opt.at || opt.failed || Date.now() > (memo.until || Infinity)) return top;
+  // 揀定咗先再精算：用落車站嘅官方時間對多次
+  memo.fine = true; const u0 = memo.until; memo.until = Math.min(u0 || Infinity, Date.now() + 2000);      // 最多等 2 秒，等唔到就用返自己估
+  await Promise.all(top.map(o => o.walkOnly || !o.legs.some(l => l.co === 'kmb' || l.co === 'ctb') ? null : refine(o, memo).catch(() => {})));
+  memo.until = u0;
+  return top.filter(o => !o.dead).sort(SORTS[sort] || SORTS.fast);
 }
 const hasMtr = o => o.legs.some(l => l.co === 'mtr'), durOf = o => o.arriveT - o.leaveT;
 // a 樣樣都唔差過 b：唔遲到、唔使早啲出門、唔貴、唔使行多、唔使轉多次車 → b 冇意思
@@ -410,6 +443,9 @@ function beats(a, b, sort){
 function tidy(list, sort = 'fast', loose = false){
   const arr = sort === 'arrive', order = arr ? (a, b) => b.leaveT - a.leaveT || a.legs.length - b.legs.length : SORTS.fast;
   list = [...list].sort(order);
+  // 同一個號碼連搭兩程（例如 57K 轉 57K）：有其他選擇就唔好咁建議
+  const twice = o => o.legs.some((l, i) => i && l.co !== 'mtr' && l.co === o.legs[i - 1].co && rt(l.key).route === rt(o.legs[i - 1].key).route), once2 = list.filter(o => !twice(o));
+  if (once2.length) list = once2;
   // 1) 同一組上落車站、只係路線唔同（例如 69X 轉 102 / 69X 轉 118）：合併做一個，註明「或搭」
   const groups = new Map(), out = [];
   for (const o of list) {
@@ -454,7 +490,7 @@ function tidy(list, sort = 'fast', loose = false){
   return res;
 }
 // b0：畫面顯示緊嗰班車，倒數要跟返同一班，唔好一撳就跳去下一班
-export const toTrip = (o, from, to) => ({from, to, b0: o.times?.[0]?.live ? o.times[0].boardT : null, e0: o.times?.[0] && !o.times[0].live ? o.times[0].boardT : null, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0, xferMin: l.xferMin || 0}))});
+export const toTrip = (o, from, to) => ({from, to, b0: o.times?.[0]?.live ? o.times[0].boardT : null, e0: o.times?.[0] && !o.times[0].live ? o.times[0].boardT : null, walk0: o.walk0, door: o.door || 0, walkEnd: o.walkEnd, legs: o.legs.map(l => ({key: l.key, co: l.co, board: l.board, bseq: l.bseq, alight: l.alight, aseq: l.aseq, walk: l.walk || 0, xferMin: l.xferMin || 0, rq: l.rq || 0}))});
 
 /* ---------- 規劃頁 ---------- */
 // mode：now = 而家出發、later = 揀出發時間、arrive = 幾點前要到
@@ -575,6 +611,7 @@ function progressUI(n){
   const el = $('pProg'); if (!el) return;
   el.innerHTML = STEPS.map(([zh, en], i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><span>${i + 1 < n ? '✓' : i + 1}</span>${L(zh, en)}</li>`).join('');
 }
+const taxiHtml = () => { const t = taxiRow(from, to); return t ? `<section class="card taxi-c">${t}</section>` : ''; };
 const setRes = html => { const el = $('pRes'); el._html = html; el.innerHTML = html; };
 // 計完就收起表格，騰位比較方案；撳一下就攤返開。電腦版左右並排，唔使收
 const WIDE = matchMedia('(min-width:1000px)');
@@ -586,6 +623,7 @@ function fold(on){
   const when = mode === 'now' ? L('而家出發', 'Leave now') : mode === 'later' ? L(`${friendlyDT(at)} 出發`, `Leave ${friendlyDT(at)}`) : L(`${friendlyDT(at)} 前到`, `Arrive by ${friendlyDT(at)}`);
   $('pSum').innerHTML = `<span><b>${esc(labelOf(from))} <i aria-hidden="true">→</i> ${esc(labelOf(to))}</b><small>${when}</small></span><em>${L('改', 'Edit')}</em>`;
 }
+let draft = false;                                         // 而家見到嘅係時間表估算，實時班次仲未返
 async function run(silent, auto, close){
   if (!to) { fold(false); drawEmpty(); return; }
   if (!from) { fold(false); results = null; setRes(`<div class="hero"><h1>${L('揀起點', 'Pick a start')}</h1><p>${L('喺上面揀起點，或者喺首頁撳「定位」。', 'Choose a start above, or tap Locate on the Today tab.')}</p></div>`); return; }
@@ -605,17 +643,21 @@ async function run(silent, auto, close){
     progressUI(1);
     await new Promise(r => setTimeout(r, 30));               // 等畫面先顯示「計緊」
   }
-  let res = [], err = false;
+  let res = [], err = false, qT = 0;
   const opt = {sort, noAirport: noAir, onStep: n => { if (my === token && !silent) progressUI(n); }};
+  // 網絡慢：等咗兩秒都未有實時班次，就先俾用家睇住時間表估算
+  if (!silent && mode === 'now') opt.onQuick = l => { qT = setTimeout(() => { if (my !== token) return; results = l; draft = true; failed = false; open = WIDE.matches || l.length === 1 ? 0 : -1; if (close) { fold(true); if (!auto && !$('v-plan').hidden) scrollTo(0, 0); } drawRes(); }, 2000); };
   if (mode === 'arrive') opt.arriveBy = at; else if (mode === 'later') opt.at = at;
   try { res = await planTrip(from, to, 6, opt); } catch (e) { console.error(e); err = true; }
+  clearTimeout(qT);
   if (my !== token) return;                                  // 用家已經改咗起點／目的地，舊結果唔要
+  const was = draft; draft = false;
   // 網絡斷咗：自動更新失敗就保留舊結果；用家主動搜尋就講清楚係網絡問題
   if (err || (!res.length && !navigator.onLine)) { if (silent && results) return; failed = true; results = []; fold(false); drawRes(); return; }
   failed = false;
-  if (silent && results && results[open]) { const sig = legsSig(results[open]); const k = res.findIndex(o => legsSig(o) === sig); open = k; }
+  if ((silent || was) && results && results[open]) { const sig = legsSig(results[open]); const k = res.findIndex(o => legsSig(o) === sig); open = k < 0 && was && res.length && (WIDE.matches || res.length === 1) ? 0 : k; }
   results = res;
-  if (!silent) { open = WIDE.matches || res.length === 1 ? 0 : -1; if (!res.length) fold(false); else if (close) { fold(true); if (!auto && !$('v-plan').hidden) scrollTo(0, 0); } }
+  if (!silent && !(was && res.length)) { open = WIDE.matches || res.length === 1 ? 0 : -1; if (!res.length) fold(false); else if (close) { fold(true); if (!auto && !$('v-plan').hidden) scrollTo(0, 0); } }
   if (!silent && !auto) { countDest(to); rememberDest(to); }              // 自動重算（重開 app）唔計入「常去」次數
   drawRes();
 }
@@ -696,7 +738,7 @@ export function steps(o){
   const out = [], fg = new Map();
   for (const g of fareGroups(o.legs)) for (let k = g.from; k <= g.to; k++) fg.set(k, k === g.from ? (g.f != null ? ' · ' + money(g.f) + (g.to > g.from ? L('（港鐵全程）', ' (whole MTR trip)') : '') : g.ael ? ' · ' + L('包含機場快綫，車費未知', 'includes Airport Express, fare unknown') : '') : g.ael ? '' : ' · ' + L('港鐵轉綫，唔使再俾錢', 'MTR change, no extra fare'));
   o.legs.forEach((l, i) => {
-    const r = rt(l.key), tm = o.times[i], nStops = l.aseq - l.bseq, ride = Math.round(rideMin(r, l.co, l.bseq, l.aseq)) + (tm.jam || 0);
+    const r = rt(l.key), tm = o.times[i], nStops = l.aseq - l.bseq, ride = Math.max(1, Math.round((tm.alightT - tm.boardT) / 60000));
     const name = routeLabel(r);
     const plat = tm.plat ? ' · ' + L(`${esc(tm.plat)} 號月台`, `Platform ${esc(tm.plat)}`) : '';
     const w0 = o.walk0 - (o.door || 0);
@@ -716,7 +758,7 @@ export function steps(o){
           : L(`喺 ${esc(stopName(l.board))} 轉車`, `Change at ${esc(stopName(l.board))}`);
       out.push(`<li><b>${hhmm(o.times[i - 1].alightT)}</b> ${xTxt}${tip ? `<small class="mtr-tip">${L('貼士：', 'Tip: ')}${esc(tip)}</small>` : ''}</li>`);
     }
-    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘${tm.jam ? `，塞車多咗 ${tm.jam} 分鐘` : ''}`, `${nStops} stops, ~${ride} min${tm.jam ? `, ${tm.jam} min slower in traffic` : ''}`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
+    out.push(`<li class="ride"><b class="${tm.live ? 'live' : ''}">${hhmm(tm.boardT)}</b> ${L(`搭 ${esc(name)} 往 ${destHtml(nm(r.dest))}`, `Take ${esc(name)} towards ${destHtml(nm(r.dest))}`)}<small>${coName(l.co)}${plat} · ${L(`坐 ${nStops} 個站，約 ${ride} 分鐘${tm.jam ? `，塞車多咗 ${tm.jam} 分鐘` : ''}`, `${nStops} stop${nStops === 1 ? '' : 's'}, ~${ride} min${tm.jam ? `, ${tm.jam} min slower in traffic` : ''}`)}${fg.get(i) || ''}${tm.live ? '' : ' · <span class="est">' + (l.co === 'mtr' || l.co === 'lightRail' ? L('暫時冇實時班次，按平均班距估算', 'no live times yet. Estimated from usual frequency') : L('時間表估算，可能有變', 'timetable estimate, may change')) + '</span>'}${l.alt?.length ? '<br>' + L(`${esc(l.alt.join('、'))} 都得，邊班先到搭邊班`, `${esc(l.alt.join(', '))} also work. Take whichever comes first`) : ''}</small></li>`);
     const ex = legExit(o.legs, i, to), sp = spotTxt(o.legs, i, to);
     out.push(`<li><b>${hhmm(tm.alightT)}</b> ${L(`喺 ${esc(stopName(l.alight))} 落車`, `Get off at ${esc(stopName(l.alight))}`)}${ex ? L(`，行 <strong class="exit">${esc(exitTxt(ex))}</strong>`, `, take <strong class="exit">${esc(exitTxt(ex))}</strong>`) : ''}${sp ? `<small class="mtr-tip">${esc(sp)}</small>` : ''}</li>`);
   });
@@ -739,7 +781,7 @@ function drawRes(){
   const el = $('pRes');
   if (!results) return;
   // 「而家出發」：過咗出門時間（超過 1 分鐘）嘅方案即刻收起，唔會排喺頭位；全部都過咗就背景重新計
-  if (mode === 'now' && !failed && results.length) {
+  if (mode === 'now' && !failed && !draft && results.length) {
     const keep = results.filter(o => o.walkOnly || o.leaveT >= now() - 60000);
     if (keep.length < results.length) {
       if (!bgRefresh) { bgRefresh = true; setTimeout(() => run(true).finally(() => { bgRefresh = false; }), 0); }
@@ -753,11 +795,11 @@ function drawRes(){
   }
   let html;
   if (failed) html = `<div class="hero"><h1>${L('連唔到網絡', 'Can’t connect')}</h1><p>${L('計唔到路線，唔係因為冇車。請檢查網絡再試。', 'Couldn’t plan the trip. This is a connection problem, not a lack of service.')}</p><button class="btn-y" data-retry type="button">${L('再試一次', 'Try again')}</button></div>`;
-  else if (!results.length) html = `<div class="hero"><h1>${L('搵唔到路線', 'No routes found')}</h1><p>${mode === 'arrive' ? L('喺你揀嘅時間之前到唔切，試下揀遲啲嘅到達時間。', 'Nothing gets you there in time. Try a later arrival time.') : noRouteWhy()}</p></div>`;
+  else if (!results.length) html = `<div class="hero"><h1>${L('搵唔到路線', 'No routes found')}</h1><p>${mode === 'arrive' ? L('喺你揀嘅時間之前到唔切，試下揀遲啲嘅到達時間。', 'Nothing gets you there in time. Try a later arrival time.') : noRouteWhy()}</p>${mode === 'arrive' || !(minDay(at || now()) >= 1260 || minDay(at || now()) < 390) ? '' : `<button class="btn-d" type="button" data-first>${L('睇頭班車（朝早 6:30 出發）', 'See the first services (6:30 am)')}</button>`}</div>${taxiHtml()}`;
   else {
     const sl = SORT_UI.find(x => x[0] === sort) || SORT_UI[0];
-    const head = mode === 'arrive' ? L(`${results.length} 個方案 · ${friendlyDT(at)} 前到 · 出門最遲排先（按時間表估）`, `${results.length} options · arrive by ${friendlyDT(at)} · latest departure first (timetable)`)
-      : `${L(`${results.length} 個方案 · 按${sl[1]}排`, `${results.length} options · ${sl[2].toLowerCase()} first`)}${mode === 'later' ? ' · ' + L(`${friendlyDT(at)} 出發（按時間表估）`, `leaving ${friendlyDT(at)} (timetable)`) : ' · ' + L('每分鐘自動更新', 'auto-updates every minute')}`;
+    const head = mode === 'arrive' ? L(`${results.length} 個方案 · ${friendlyDT(at)} 前到 · 出門最遲排先（按時間表估）`, `${results.length} option${results.length === 1 ? '' : 's'} · arrive by ${friendlyDT(at)} · latest departure first (timetable)`)
+      : `${draft ? L(`${results.length} 個方案`, `${results.length} option${results.length === 1 ? '' : 's'}`) : L(`${results.length} 個方案 · 按${sl[1]}排`, `${results.length} option${results.length === 1 ? '' : 's'} · ${sl[2].toLowerCase()} first`)}${mode === 'later' ? ' · ' + L(`${friendlyDT(at)} 出發（按時間表估）`, `leaving ${friendlyDT(at)} (timetable)`) : ' · ' + (draft ? L('先按時間表估，更新緊…', 'timetable estimate, updating…') : L('每分鐘自動更新', 'auto-updates every minute'))}`;
     const off = !navigator.onLine ? `<div class="notice"><p>${L('而家冇網絡：以下時間全部係時間表估算，未必準。', 'You’re offline. All times below are timetable estimates.')}</p></div>` : '';
     html = off + suggestHtml() + `<p class="lbl pad">${head}</p>` + results.map((o, i) => {
       const tot = Math.max(1, Math.round((o.arriveT - o.leaveT) / 60000)), lv = mins(o.leaveT);
@@ -768,11 +810,11 @@ function drawRes(){
       <button class="opt-h" type="button" aria-expanded="${i === open}">
         <span class="opt-arr"><small>${L('約', 'Arrive')}</small>${hhmm(o.arriveT)}<small>${L('到', '')}</small></span>
         <span class="opt-m"><span class="legs">${rideChips(o)}</span>
-        <small>${sched ? `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b>` : lv < -1 ? `<b class="late">${L('已過出門時間', 'Leave time passed')}</b>` : lv <= 0 ? `<b class="go">${L('而家出門', 'Leave now')}</b>` : `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b> · ${L(`${lv} 分鐘後`, `in ${lv} min`)}`}</small><small class="facts">${[L(`全程 ${tot} 分鐘`, `${tot} min in all`), !o.legs.length ? '' : xf ? L(`轉 ${xf} 次車`, `${xf} change${xf > 1 ? 's' : ''}`) : L('直達', 'direct'),
+        <small>${sched ? `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b>` : lv < -1 ? `<b class="late">${L('已過出門時間', 'Leave time passed')}</b>` : lv <= 0 ? `<b class="go">${L('而家出門', 'Leave now')}</b>` : `<b class="go">${L(`${hhmm(o.leaveT)} 出門`, `Leave ${hhmm(o.leaveT)}`)}</b> <span class="nw">· ${L(`${lv} 分鐘後`, `in ${lv} min`)}</span>`}</small><small class="facts">${[L(`全程 ${tot} 分鐘`, `${tot} min in all`), !o.legs.length ? '' : xf ? L(`轉 ${xf} 次車`, `${xf} change${xf > 1 ? 's' : ''}`) : L('直達', 'direct'),
           !o.legs.length ? '' : o.fareUnknown ? (o.fare ? money(o.fare) + L(' 起', '+') : L('車費未知', 'fare unknown')) : money(o.fare), o.walkSum ? L(`行 ${o.walkSum} 分`, `walk ${o.walkSum} min`) : '', bbi(o) ? L('未計轉乘優惠', 'before transfer discount') : '', o.tun ? `<span class="late">${esc(tunTxt(o))}</span>` : o.jam >= 3 ? L(`塞車多 ${o.jam} 分鐘`, `+${o.jam} min traffic`) : '', airTag, o.unsure && !sched ? `<span class="est">${L('部分時間係估算', 'partly estimated')}</span>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</small></span></button>
       ${i === open ? `<div class="opt-x"><ol class="steps">${steps(o)}</ol>${bbiLinks(o)}${actions(o)}</div>` : ''}
     </article>`;
-    }).join('');
+    }).join('') + taxiHtml();
   }
   // 內容冇變就唔重畫（每 20 秒檢查一次），免得閃、免得跳位
   if (el._html === html) return;
@@ -840,6 +882,8 @@ function planMap(o){
 function onRes(e){
   if (e.target.closest('[data-retry]')) { run(); return; }
   const q = e.target.closest('[data-q]');
+  if (e.target.closest('[data-first]')) { const t = at || now(), m = hkMidnight() + Math.floor((t - hkMidnight()) / 864e5) * 864e5 + 390 * 60000; mode = 'later'; at = m > t ? m : m + 864e5; savePlanState(); paintCtlRef(); run(false, false, true); return; }
+  if (e.target.closest('[data-taxi]')) { openTaxi(from, to); return; }
   if (q) { const x = quick[+q.dataset.q]; if (x) { to = toPoint({...x.p, label: x.t === x.p.label || x.rec ? x.p.label : x.t}); $('pTo').value = labelOf(to); saveFT(); run(false, false, true); } return; }
   if (e.target.closest('[data-setplaces]')) { go('saved'); return; }
   if (e.target.closest('[data-clearrec]')) { store.del('planRecent'); drawEmpty(); return; }

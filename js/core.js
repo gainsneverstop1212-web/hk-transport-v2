@@ -10,7 +10,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 // 只限短括號（6 個字以內）；長嘅照常換行，免得撐爆格仔
 export const destHtml = s => esc(s).replace(/([(（][^()（）]{1,6}[)）])$/, '<span class="nw">$1</span>');
 // App 版本：每次發佈都要同 sw.js 嘅 'hkgo-shell-vNN' 一齊加 1（舊版手機靠呢個數字發現有新版）
-export const APP_VER = 61;
+export const APP_VER = 62;
 
 // 本機儲存；有登入帳戶嘅話，onChange 會通知 account.js 同步去雲端
 export const store = {
@@ -46,10 +46,13 @@ export function syncClock(iso, rtt = 0, own = false){
   if (v !== S.skew) { S.skew = v; store.set('skew', v); }
 }
 // 開機即刻用本站伺服器嘅 Date 標頭校一次（唔使等第一個到站資料）
-export async function syncClockNow(){
+export async function syncClockNow(again){
   try {
     const t0 = Date.now(), r = await fetch('./manifest.json?c=' + t0, {method: 'HEAD', cache: 'no-store'}), d = r.headers.get('date'), age = +r.headers.get('age') || 0;
-    if (r.ok && d) syncClock(Date.parse(d) + age * 1000 + 500, Date.now() - t0, true);
+    const rtt = Date.now() - t0;
+    // 發咗請求之後部機瞓咗／app 俾系統凍結：回覆係舊嘅，校落去個鐘會錯十幾分鐘。唔信，再校一次
+    if (rtt < 0 || rtt > 8000) { if (!again) return syncClockNow(true); return; }
+    if (r.ok && d) syncClock(Date.parse(d) + age * 1000 + 500, rtt, true);
   } catch {}
 }
 export const saveSettings = () => store.set('settings', S.set);
@@ -340,6 +343,8 @@ export const reachMin = d => { const h = S.here, door = doorMin(h); return !door
 // 喺屋企／公司講「出門」，喺街就講「行過去」
 export const goText = left => doorMin(S.here) ? (left <= 0 ? L('而家出門', 'Leave now') : L(`${left} 分鐘後出門`, `Leave in ${left} min`)) : left <= 0 ? L('而家行過去', 'Walk there now') : L(`${left} 分鐘後行過去`, `Walk there in ${left} min`);
 export const inHK = p => p.lat > HK.s && p.lat < HK.n && p.lng > HK.w && p.lng < HK.e;
+// 句子中間嘅「Your location」唔使大楷
+export const inText = s => s === 'Your location' ? 'your location' : s;
 export const stopLoc = id => S.DB.stopList[id]?.location;
 export const stopName = id => nm(S.DB.stopList[id]?.name);
 export function stopsWithin(p, r){
@@ -364,7 +369,7 @@ export const compass = deg => {
 /* ---------- 時間表（處理埋 24:00 之後嘅班次） ---------- */
 const toM = x => (+x.slice(0, 2)) * 60 + (+x.slice(2, 4));
 const nowM = () => { const d = new Date(now() + 288e5); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
-function dayIdxAt(off){
+export function dayIdxAt(off){
   const hk = new Date(now() + 288e5 + off * 864e5);
   const ymd = hk.toISOString().slice(0, 10).replace(/-/g, '');
   return (S.DB.holidays || []).includes(ymd) ? 0 : hk.getUTCDay();
@@ -395,9 +400,19 @@ const MTR_HOURS = {
   SIL: [360, 1505], TWL: [360, 1494], ISL: [360, 1498], KTL: [360, 1495], DRL: [375, 1485]
 };
 const LRT_HOURS = [330, 1490];
-export function serviceInfo(r){
+// 巴士公司會將同一條線拆做幾個班次類別（例如 11 號朝早由鑽石山站開），站序有少少唔同。
+// 搵返同號碼、同終點嘅兄弟班次；有 stop 就要經嗰個站，有 alight 就要之後先到嗰個站
+const sibCache = new WeakMap(), destCore = r => String(r.dest?.zh || '').split(/[(（]/)[0].replace(/\s/g, '');
+export function busSibs(r, co, stop, alight){
+  if (!['kmb', 'ctb', 'nlb'].includes(co) || !S.NUMS) return [];
+  let m = sibCache.get(r), all = m?.[co];
+  if (!all) { const st = new Set(r.stops[co]), dc = destCore(r); all = (S.NUMS.get(r.route) || []).map(k => S.DB.routeList[k]).filter(x => x !== r && x.stops[co] && destCore(x) === dc && (co === 'nlb' || x.bound?.[co] === r.bound?.[co]) && x.stops[co].filter(id => st.has(id)).length >= 5); sibCache.set(r, {...m, [co]: all}); }
+  if (!stop) return all;
+  return all.filter(x => { const i = x.stops[co].indexOf(stop); return i >= 0 && (!alight || x.stops[co].indexOf(alight, i + 1) > i); });
+}
+export function serviceInfo(r, sibs){
   if (!r) return null;
-  const f = todayFreq(r), td = f.filter(x => x.today);
+  const f = [r, ...(sibs || busSibs(r, r.co?.[0]))].flatMap(todayFreq), td = f.filter(x => x.today);
   if (td.length) {
     const first = Math.min(...td.map(x => x.s)), last = Math.max(...td.map(x => x.e ?? x.s)), n = nowM();
     const cur = f.find(x => x.e != null && x.s <= n && n <= x.e);
@@ -415,24 +430,26 @@ export function serviceInfo(r){
 }
 // 估算某個車站（seq）嘅頭尾班車時間（按總站開車時間 + 預計車程推算）
 export function stopServiceInfo(r, co, seq = 0){
-  const si = serviceInfo(r);
+  const id = r?.stops?.[co]?.[seq], sibs = id ? busSibs(r, co, id) : [], si = serviceInfo(r, []);
   if (!si) return null;
-  const off = seq > 0 ? Math.round(rideMin(r, co, 0, seq)) : 0;
-  const fm = si.firstM + off, lm = si.lastM + off;
+  const at = (x, m, q) => m + (q > 0 ? Math.round(rideMin(x, co, 0, q, hkMidnight() + m * 60000)) : 0), off = seq > 0 ? 1 : 0;
+  let fm = at(r, si.firstM, seq), lm = at(r, si.lastM, seq);
+  for (const x of sibs) { const s = serviceInfo(x, []), q = x.stops[co].indexOf(id); if (s && !s.approx) { fm = Math.min(fm, at(x, s.firstM, q)); lm = Math.max(lm, at(x, s.lastM, q)); } }
   const n = nowM(), adjN = n < 240 && lm >= 1440 ? n + 1440 : n;
   const nearLast = lm - adjN >= -5 && lm - adjN <= 20;
-  return {first: fmtM(fm), last: fmtM(lm), overnight: lm >= 1440, approx: si.approx || off > 0, nearLast};
+  const night = (co === 'mtr' || co === 'lightRail') && railNight(r, now()) && minOfDay(now()) < 300;      // 節日通宵行車（5 點後嗰啲可能只係頭班車）：唔好再話「就快尾班車」
+  return {first: fmtM(fm), last: fmtM(lm), overnight: lm >= 1440, approx: si.approx || off > 0, nearLast: nearLast && !night, night};
 }
 // 今晚呢條線喺第 seq 個站嘅尾班時間（時間戳）；過咗零時但係琴日嘅尾班車未走，就用琴日嗰班
 export function lastDepAt(r, co, seq = 0){
-  const si = serviceInfo(r); if (!si || si.lastM == null) return null;
+  const si = serviceInfo(r, []); if (!si || si.lastM == null) return null;
   // 鐵路得總站參考時間：唔加行車時間，寧願早報都唔好報遲
-  const lm = si.lastM + (co === 'mtr' || co === 'lightRail' || !seq ? 0 : Math.round(rideMin(r, co, 0, seq))), mid = hkMidnight();
+  const lm = si.lastM + (co === 'mtr' || co === 'lightRail' || !seq ? 0 : Math.round(rideMin(r, co, 0, seq, hkMidnight() + si.lastM * 60000))), mid = hkMidnight();
   const y = mid + (lm - 1440) * 60000;
   return {t: lm >= 1440 && y > now() ? y : mid + lm * 60000, approx: !!si.approx};
 }
 // 港鐵、輕鐵冇時間表資料：按一般服務時間估算（大約 01:15–05:45 冇車；機場快綫、各綫首尾班車略有不同）
-const RAIL_CLOSE = 75, RAIL_OPEN = 345;
+export const RAIL_CLOSE = 75, RAIL_OPEN = 345;
 const minOfDay = t => { const d = new Date(t + 288e5); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 export const railOpenAt = t => { const m = minOfDay(t); return !(m >= RAIL_CLOSE && m < RAIL_OPEN); };
 // 節日通宵行車：由實時班次得知邊幾條綫凌晨仲有車（eta.js nightRailCheck），唔靠日曆估。只信 15 分鐘內嘅結果，最遠推算到 3 個鐘後
@@ -458,6 +475,12 @@ export const runningNow = r => runningAt(r, now());
 const MTR_SPEED = {AEL: 1450, TCL: 1100, EAL: 950, TML: 850};
 // 渡輪航程（分鐘）：運輸署公布嘅航行時間，有上下限就用較長嗰個；中環—長洲、屯門—大澳按普通船計
 const FERRY_MIN = {CECC: 60, CCCE: 60, CEMW: 40, MWCE: 40, KF3: 30, KF2: 27, KF1: 40, KF4: 10, HHNP: 8, NPHH: 8, KCNP: 14, NPKC: 14, 7059: 16, 7056: 12, 7021: [12, 12], 7025: 98, 7000004: 52, IICHCMUW: 36, IIMUWPEC: 20, IIPECMUW: 20};
+// 東鐵綫、屯馬綫每段車程（分鐘）：用同一班列車去每個站嘅官方實時時間量度，再對返全程 73 分鐘（屯馬綫）。以前按距離估，上水去會展會估少 6 分鐘
+const MTR_SEG = {EAL: 'LOW 5 SHS 2 FAN 6 TWO 2.5 TAP 5.5 UNI 3.5 FOT 3 SHT 2.5 TAW 5 KOT 3.5 MKK 4.5 HUH 3 EXC 2 ADM',
+  TML: 'TUM 2.9 SIH 4.2 TIS 2.9 LOP 1.9 YUL 3.8 KSR 6.2 TWW 4.3 MEF 2.9 NAC 2.4 AUS 2.9 ETS 1.9 HUH 1.9 HOM 2.4 TKW 2.4 SUW 1.4 KAT 2.9 DIH 4.3 HIK 2.4 TAW 1.9 CKT 1.9 STW 2.9 CIO 1.9 SHM 3.3 TSH 2.4 HEO 1.9 MOS 2.9 WKS'};
+const segMap = {};
+for (const [ln, t] of Object.entries(MTR_SEG)) { const a = t.split(' '); for (let i = 0; i + 2 < a.length; i += 2) segMap[ln + a[i] + a[i + 2]] = segMap[ln + a[i + 2] + a[i]] = +a[i + 1]; }
+Object.assign(segMap, {EALLMCSHS: 7, EALSHSLMC: 7});
 const cumCache = new WeakMap();
 export function cumTimes(r, co){
   let m = cumCache.get(r); if (!m) { m = {}; cumCache.set(r, m); }
@@ -474,7 +497,7 @@ export function cumTimes(r, co){
   const c = [0];
   for (let k = 0; k < seg.length; k++) {
     let t;
-    if (co === 'mtr') t = 0.6 + seg[k] / (MTR_SPEED[r.route] || 700);
+    if (co === 'mtr') t = segMap[r.route + st[k] + st[k + 1]] || 0.6 + seg[k] / (MTR_SPEED[r.route] || 700);
     else if (co === 'lightRail') t = 0.4 + seg[k] / 350;
     else if (FERRY.has(co)) t = Array.isArray(sail) ? sail[k] : sail ? sail * seg[k] / sea : seg[k] / 400;
     else t = raw[k] * fit;
@@ -482,10 +505,17 @@ export function cumTimes(r, co){
   }
   return (m[co] = c);
 }
-export function rideMin(r, co, i, j){
+// 深夜清晨路面冇車、少人上落：巴士快好多。用九巴通宵線同一架車去每個站嘅實時時間比較，日間計法會估多 39%
+const ROAD = new Set(['kmb', 'ctb', 'nlb', 'gmb', 'lrtfeeder']), ROAD_F = [[0, .8], [45, .73], [300, .73], [390, 1], [1380, 1], [1440, .8]];      // [鐘數（分鐘）, 倍數]，中間按比例
+export function roadF(co, t = now()){
+  if (!ROAD.has(co)) return 1;
+  const m = minOfDay(t); let k = 0; while (k < ROAD_F.length - 2 && ROAD_F[k + 1][0] <= m) k++;
+  const [a, x] = ROAD_F[k], [b, y] = ROAD_F[k + 1]; return x + (y - x) * (m - a) / (b - a);
+}
+export function rideMin(r, co, i, j, t){
   if (j == null || j <= i) return 0;
   const c = cumTimes(r, co);
-  return (c[j] ?? c[c.length - 1]) - (c[i] ?? 0);
+  return ((c[j] ?? c[c.length - 1]) - (c[i] ?? 0)) * roadF(co, t);
 }
 // 港鐵、輕鐵實時資料只得頭幾班：之後嘅按最近嘅班距一班班推算，唔好求其加個平均等候時間，
 // 否則首頁話「2 分鐘後出門」，一撳倒數真實班次出咗，就變「夠鐘出門」
@@ -498,7 +528,7 @@ export function railNext(list, t){
 // 港鐵平均班距（分鐘）：平日朝早繁忙、平日黃昏繁忙、平日非繁忙、星期六、星期日及假期（港鐵公司公布，有上下限就取中間）
 const MTR_HW = {ISL: [1.9, 2.1, 4.3, 3.9, 4.3], TWL: [2.1, 2.1, 4.3, 3.2, 4], KTL: [2.1, 2.3, 4.3, 3.8, 4], TKL: [2.5, 2.5, 5.3, 3.8, 5.3], SIL: [3.3, 3.3, 6.3, 5.3, 6],
   TCL: [7, 6.5, 8.5, 8.3, 8.3], DRL: [5, 5, 10, 7.5, 7.5], TML: [2.9, 3.4, 6.5, 6, 6.7], EAL: [4.1, 3.2, 6, 5.9, 5.9], AEL: [10, 10, 10, 10, 10], LHP: [6.7, 6.7, 11.5, 9.1, 11.5], LMC: [11.5, 8.2, 11, 11, 11]};
-const dayOff = t => Math.floor((t - hkMidnight()) / 864e5);
+export const dayOff = t => Math.floor((t - hkMidnight()) / 864e5);
 function mtrHeadway(r, t){
   const st = r.stops.mtr || [], k = st.includes('LHP') ? 'LHP' : st.includes('LMC') ? 'LMC' : r.route, h = MTR_HW[k] || [3, 3, 5, 5, 5];
   const d = dayIdxAt(dayOff(t)), m = minOfDay(t);
@@ -537,7 +567,7 @@ export function nextDepartures(r, co, seq, n = 3){
 // 由某個時間（可以係聽日）開始，按時間表搵下一班喺呢個站嘅時間
 export function nextDepAfter(r, co, seq, t){
   if (!r.freq || !Object.keys(r.freq).length) return null;
-  const off = rideMin(r, co, 0, seq) * 60000, base = hkMidnight(), d0 = Math.floor((t - base) / 864e5);
+  const off = rideMin(r, co, 0, seq, t) * 60000, base = hkMidnight(), d0 = Math.floor((t - base) / 864e5);
   for (let d = d0; d <= d0 + 1; d++) {
     const mid = base + d * 864e5; let best = null;
     for (const o of [0, -1]) {
@@ -573,7 +603,7 @@ export function waitAfter(r, co, seq, t){
     if (m.size > 8) m.clear();
     m.set(b, a);
   }
-  const off = rideMin(r, co, 0, seq) * 60000, want = t - off - 30000; let i = 0, j = a.length;
+  const off = rideMin(r, co, 0, seq, t) * 60000, want = t - off - 30000; let i = 0, j = a.length;
   while (i < j) { const k = (i + j) >> 1; if (a[k] < want) i = k + 1; else j = k; }
   return i < a.length ? Math.max(0, (a[i] + off - t) / 60000) : 90;
 }
@@ -589,7 +619,7 @@ export function guessDep(r, co, seq, t, res){
 // 相反：T 之前（包括 T）呢個站最後一班，計「幾點前到」用
 export function lastDepBefore(r, co, seq, T){
   if (!hasFreq(r)) return null;
-  const off = rideMin(r, co, 0, seq), base = hkMidnight(), d0 = Math.floor((T - off * 60000 - base) / 864e5);
+  const off = rideMin(r, co, 0, seq, T), base = hkMidnight(), d0 = Math.floor((T - off * 60000 - base) / 864e5);
   for (const d of [d0, d0 - 1]) {
     const mid = base + d * 864e5, lim = (T - mid) / 60000 - off; let best = null;
     for (const f of freqDay(r, d)) {
@@ -704,7 +734,7 @@ export function legFare(r, co, bseq, aseq){
   return adjustFare(fareAt(r, bseq), co, r.route);
 }
 export {mtrFare, lrtFare};
-export const money = v => v == null ? '' : '$' + (Math.round(v * 10) / 10).toFixed(1);
+export const money = v => v == null ? '' : '$' + (Math.round(v * 10) / 10).toFixed(1).replace(/\B(?=(\d{3})+\.)/, ',');
 
 /* ---------- 雜項 ---------- */
 // act：[掣名, 做乜]，例如「還原」
@@ -729,9 +759,10 @@ export function speak(text){
 // 提示聲：手機要開聲。要喺撳掣嗰陣先開到聲音，所以開始倒數時先 prime 一次
 let ac = null;
 export const primeSound = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} };
+export const sound = {alt: null};           // 鎖屏倒數開住嗰陣，由佢出聲（AudioContext 鎖咗機會停）
 export function chime(){
   try {
-    if (!ac) return;
+    if (sound.alt?.() || !ac) return;
     [0, .22, .44].forEach((d, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + d; o.frequency.value = [880, 1175, 1568][i]; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .2); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .21); });
   } catch {}
 }
@@ -765,6 +796,7 @@ export const icon = {
   swap: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16m0 0-4-4m4 4 4-4M17 20V4m0 0-4 4m4-4 4 4" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="currentColor" stroke-width="2"/></svg>',
   moon: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+  lock: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.500" width="12" height="19" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/><path d="M9.500 8h5M9.500 11.500h5" stroke="currentColor" stroke-width="2"/></svg>',
   bell: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>',
   lift: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9l3-3 3 3M9 15l3 3 3-3" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>',
   landmark: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>',

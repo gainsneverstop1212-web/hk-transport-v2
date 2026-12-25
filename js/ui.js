@@ -272,11 +272,25 @@ const ALIAS = [
   [['機場', '赤鱲角', 'airport'], {code: 'AIR', zh: '機場（客運大樓）', en: 'Airport (Terminal)'}],
   [['迪士尼', 'disney'], {code: 'DIS', zh: '迪士尼（港鐵站）', en: 'Disneyland Resort'}], [['海洋公園', 'ocean park'], {code: 'OCP', zh: '海洋公園站', en: 'Ocean Park Station'}],
   [['會展', 'hkcec'], {code: 'EXC', zh: '會展站', en: 'Exhibition Centre Station'}], [['啟德', 'kai tak'], {code: 'KAT', zh: '啟德站', en: 'Kai Tak Station'}],
-  [['ifc', '國金'], {q: '國際金融中心', pt: [22.2856, 114.1589], zh: '國際金融中心（IFC）', en: 'IFC'}], [['時代廣場', 'times square'], {q: '時代廣場', pt: [22.2783, 114.1822], zh: '時代廣場', en: 'Times Square'}], [['海港城', 'harbour city'], {q: '海港城', pt: [22.2976, 114.1686], zh: '海港城', en: 'Harbour City'}]
+  [['ifc', '國金'], {q: '國際金融中心', pt: [22.2856, 114.1589], zh: '國際金融中心（IFC）', en: 'IFC'}], [['時代廣場', 'times square'], {q: '時代廣場', pt: [22.2783, 114.1822], zh: '時代廣場', en: 'Times Square'}], [['海港城', 'harbour city'], {q: '海港城', pt: [22.2976, 114.1686], zh: '海港城', en: 'Harbour City'}],
+  [['紅館', '香港體育館', 'hong kong coliseum', 'coliseum'], {q: '香港體育館', pt: [22.3015, 114.1821], zh: '香港體育館（紅館）', en: 'Hong Kong Coliseum'}],
+  [['伊館', '伊利沙伯體育館', 'queen elizabeth stadium'], {q: '伊利沙伯體育館', pt: [22.2753, 114.1789], zh: '伊利沙伯體育館（伊館）', en: 'Queen Elizabeth Stadium'}],
+  [['維園', '維多利亞公園', 'victoria park'], {q: '維多利亞公園', pt: [22.2811, 114.1895], zh: '維多利亞公園（維園）', en: 'Victoria Park'}],
+  [['沙田馬場', 'sha tin racecourse'], {q: '沙田馬場', pt: [22.399, 114.2035], zh: '沙田馬場', en: 'Sha Tin Racecourse'}],
+  [['快活谷', '馬場', '跑馬地馬場', 'happy valley racecourse'], {q: '跑馬地賽馬場', pt: [22.2743, 114.18], zh: '跑馬地馬場（快活谷）', en: 'Happy Valley Racecourse'}],
+  [['赤柱', 'stanley'], {q: '赤柱廣場', pt: [22.2197, 114.2096], zh: '赤柱（赤柱廣場）', en: 'Stanley (Stanley Plaza)'}],
+  [['入境處', '入境事務處', '人民入境事務處', '人民入境事務大樓', '入境處總部', '入境事務處總部', 'immigration'], {q: '寶邑路61號', pt: [22.3052, 114.2571], zh: '入境事務處總部（將軍澳）', en: 'Immigration HQ (Tseung Kwan O)'}],
+  [['蘭桂坊', 'lkf', 'lan kwai fong'], {q: '蘭桂坊', pt: [22.2811, 114.1556], zh: '蘭桂坊', en: 'Lan Kwai Fong'}],
+  [['西九', '西九文化區', 'm+', 'west kowloon cultural district'], {q: '西九文化區', pt: [22.3015, 114.1582], zh: '西九文化區（M+）', en: 'West Kowloon Cultural District (M+)'}],
+  [['亞博', '亞洲國際博覽館', 'asiaworld-expo', 'asiaworld expo'], {q: '亞洲國際博覽館', pt: [22.3212, 113.9432], zh: '亞洲國際博覽館（亞博）', en: 'AsiaWorld-Expo'}],
+  [['昂坪', '天壇大佛', '大佛', 'ngong ping', 'big buddha'], {q: '昂坪', pt: [22.2556, 113.9029], zh: '昂坪（天壇大佛）', en: 'Ngong Ping (Big Buddha)'}],
+  [['西貢', '西貢市', '西貢市中心', '西貢碼頭', 'sai kung'], {q: '西貢', pt: [22.3823, 114.2737], zh: '西貢市中心（巴士總站）', en: 'Sai Kung Town'}],
+  [['銅記'], {code: 'CAB', zh: '銅鑼灣站', en: 'Causeway Bay Station'}],
+  [['尖咀', 'tst'], {code: 'TST', zh: '尖沙咀站', en: 'Tsim Sha Tsui Station'}]
 ];
-const aliasOf = q => { const k = q.trim().toLowerCase(); const a = ALIAS.find(([ks]) => ks.includes(k)); return a ? a[1] : null; };
+const aliasOf = q => { const k = q.trim().toLowerCase().replace(/\s+/g, ' '); const a = ALIAS.find(([ks]) => ks.includes(k)); return a ? a[1] : null; };
 export function searchStops(q, limit = 8){
-  q = q.trim().toLowerCase();
+  q = q.trim().toLowerCase().replace(/^(港鐵|地鐵|mtr )\s*(?=.{2})/, '');           // 「港鐵將軍澳站」= 將軍澳站
   if (!q || /^[\x00-\x7f]$/.test(q)) return [];
   const qStn = /(站| station)$/.test(q) ? q.replace(/(站| station)$/, '') : '';
   // 英文唔理空格／連字號：打「shatin」「tsimshatsui」都搵到「Sha Tin」「Tsim Sha Tsui」
@@ -407,7 +421,7 @@ function mergeEstates(q, osm, als){
     if (list.length < 2) { rest.push(...list); continue; }
     const mid = {lat: list.reduce((a, x) => a + x.lat, 0) / list.length, lng: list.reduce((a, x) => a + x.lng, 0) / list.length};
     const c = list.reduce((a, b) => dist(mid, b) < dist(mid, a) ? b : a), est = c.est;
-    const home = !/醫院|大學|學院|學校|書院|中學|小學|廣場|商場|機場|工業|貨|酒店|會展|中心$|hospital|university|college|school|plaza|mall|airport|industrial|hotel|centre$/i.test(est.zh || est.en || '');       // 醫院、大學都有好多座，但唔係屋苑
+    const home = /邨|苑|花園|新村|村$|居$|軒|庭$|臺$|台$|閣$|豪園|山莊|半島$|峰$|灣畔|城$|estate|court|garden|villa|mansion|terrace|heights/i.test(est.zh || est.en || '') && !/醫院|大學|學校|中學|小學|商場|機場|工業|酒店|公園|東薈城|又一城/.test(est.zh || '');      // 醫院、公園、體育館都有好多座，但唔係屋苑
     out.push({kind: 'place', src: 'als', rank: Math.min(...list.map(y => y.rank)), langOnly: c.langOnly, name: {zh: est.zh || est.en, en: est.en || est.zh}, sub: {zh: [home ? '屋苑' : '多座大廈', c.dist?.zh].filter(Boolean).join(' · '), en: [home ? 'Estate' : 'Several buildings', c.dist?.en].filter(Boolean).join(' · ')}, lat: c.lat, lng: c.lng, blocks: list, estKey: k});
   }
   const same = o => out.find(e => (norm(o.name.zh) === e.estKey || norm(o.name.en) === norm(e.name.en)) && dist(o, e) < 1000);

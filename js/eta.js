@@ -1,21 +1,30 @@
 // 港住走 · 實時到站
-import {S, T, L, FERRY, nextDepartures, now, syncClock, setNightRail} from './core.js';
+import {RAIL_OPEN, busSibs, S, T, L, FERRY, nextDepartures, nextDepAfter, now, syncClock, setNightRail} from './core.js';
 
 // hot：首頁答案要用嘅班次行先，其他（附近車站、消息）排後
 let active = 0, hot = false; const queue = [], first = [];
+// 斷路器：其他公司攞到、淨係呢間連續 6 次都攞唔到，即係佢部伺服器有事（或者暫時封咗我哋）。
+// 停一陣先再問（20 秒，之後加倍，最多 2 分鐘），即刻用時間表頂住，唔使等，亦唔會越問越封。成部機冇網絡就唔算
+const srcOf = u => (/citybus|etagmb|etabus|\/nlb|\/lrt|\/mtr/.exec(u) || [''])[0], down = new Map();
+const srcFail = (u, t0) => { const k = srcOf(u); if (!k) return; const b = down.get(k) || {n: 0, hold: 0, till: 0}; b.n++; if (b.n >= 6 && S.lastOk > t0 - 15000 && Date.now() >= b.till) { b.hold = Math.min(120000, b.hold * 2 || 20000); b.till = Date.now() + b.hold; } down.set(k, b); };
+const srcDown = u => (down.get(srcOf(u))?.till || 0) > Date.now();
+if (typeof addEventListener === 'function') addEventListener('online', () => down.clear());
 export function J(url, opt, tries = 2){
+  if (srcDown(url)) return Promise.reject(new Error('down'));
   const pri = hot;
   return new Promise((res, rej) => {
     const attempt = left => {
       const run = () => {
-        active++;
+        if (srcDown(url)) { const nx = first.shift() || queue.shift(); rej(new Error('down')); if (nx) nx(); return; }
+        active++; const t0 = Date.now();
         const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
         fetch(url, {cache: 'no-store', signal: ctl.signal, ...opt})
-          .then(r => { if (!r.ok) { const err = new Error(r.status); err.http = r.status; throw err; } S.online = true; S.lastOk = Date.now(); return r.json(); })
+          .then(r => { if (!r.ok) { const err = new Error(r.status); err.http = r.status; throw err; } S.online = true; S.lastOk = Date.now(); down.delete(srcOf(url)); return r.json(); })
           .then(res, e => {
             if (!navigator.onLine) S.online = false;
             // 政府 API 偶然 ERR_CONNECTION_CLOSED：非 4xx 錯誤自動重試 1 次，免得成條港鐵／巴士線消失
-            if (left > 1 && navigator.onLine && !(e.http >= 400 && e.http < 500)) {
+            if (!e.http || e.http >= 500 || e.http === 403 || e.http === 429) srcFail(url, t0);
+            if (left > 1 && navigator.onLine && !srcDown(url) && !(e.http >= 400 && e.http < 500)) {
               setTimeout(() => attempt(left - 1), 350);
               return;
             }
@@ -29,6 +38,12 @@ export function J(url, opt, tries = 2){
   });
 }
 export const cycle = () => new Map();
+// 實時班次攞唔到：按時間表估之後兩班（tt 標記，畫面會寫明係估計），好過淨係得「攞唔到」
+export function ttEst(srcs){
+  const out = [];
+  for (const s of srcs) { const r = S.DB.routeList[s.key]; if (!r || s.co === 'mtr' || s.co === 'lightRail') continue; let t = now(); for (let i = 0; i < 2; i++) { t = nextDepAfter(r, s.co, s.seq, t + (i ? 60000 : 0)); if (t == null || t - now() > 90 * 60000) break; out.push({t, rmk: '', sched: true, tt: true}); } }
+  return out.sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000).slice(0, 2);
+}
 const lrCache = new WeakMap();
 const lrAfter = (r, seq) => { let m = lrCache.get(r); if (!m) { m = {}; lrCache.set(r, m); } return m[seq] || (m[seq] = new Set((r.stops.lightRail || []).slice(seq + 1).map(id => S.DB.stopList[id]?.name.zh))); };
 const once = (memo, k, f) => { if (!memo.has(k)) { hot = !!memo.hot; try { memo.set(k, f().catch(e => ({__err: e}))); } finally { hot = false; } } return memo.get(k); };
@@ -48,18 +63,20 @@ const mtrBus = (m, route) => once(m, 'mb' + route, () => J('https://rt.data.gov.
 // 一條路線喺一個站嘅到站時間 → {list:[{t,rmk,sched,plat}], note, err}
 // 凌晨 0:50 至 5:00：每條綫問一個站，睇下平時收咗車嘅時間仲有冇列車（平安夜、除夕等通宵行車）
 // 要同一個方向最少兩班、尾嗰班過咗 1:35 先算；05:15 後嗰啲係第二朝頭班車，唔計
+// 5:00 至 5:30：官方有列出嘅車就當有車（通宵尾幾班或者頭班車），時間照跟官方，費事中間半個鐘當港鐵冇開
 const NIGHT_STA = {ISL: 'ADM', TWL: 'MOK', KTL: 'KWT', TKL: 'TKO', EAL: 'SHT', TML: 'KSR', TCL: 'TSY', SIL: 'OCP', AEL: 'TSY', DRL: 'SUN'}, NIGHT_LRT = ['LR295', 'LR600', 'LR430', 'LR1'];
 let nightAt = 0, nightJob = null;
 export function nightRailCheck(wait = 4000){
   const day = Math.floor((now() + 288e5) / 864e5) * 864e5 - 288e5, m = (now() - day) / 60000;
-  if (m < 50 || m >= 300) return Promise.resolve();
+  if (m < 50 || m >= RAIL_OPEN) return Promise.resolve();
   if (!nightJob && now() - nightAt > 5 * 60000) {
-    const late = t => t > day + 95 * 60000, ok = t => t != null && t > now() - 60000 && t < day + 315 * 60000 && t - now() < 60 * 60000, memo = cycle(), on = new Set(); let good = 0;
+    const late = t => t > day + 95 * 60000, ok = t => t != null && t > now() - 60000 && (m >= 300 || t < day + 315 * 60000) && t - now() < 60 * 60000, memo = cycle(), on = new Set(); let good = 0;
     memo.hot = true;
     nightJob = Promise.all([
+      // 過咗 2 點平時一定冇車：見到一班已經夠證明（深夜班次疏，官方成日得一班）
       ...Object.entries(NIGHT_STA).map(async ([ln, id]) => {
         const d = await mtrSta(memo, ln, id); if (d.__err || !d.data) return; good++;
-        for (const dir of ['UP', 'DOWN']) { const ts = (d.data[`${ln}-${id}`]?.[dir] || []).map(e => T(e.time)).filter(ok); if (ts.length > 1 && ts.some(late)) on.add('mtr' + ln); }
+        for (const dir of ['UP', 'DOWN']) { const ts = (d.data[`${ln}-${id}`]?.[dir] || []).map(e => T(e.time)).filter(ok); if ((ts.length > 1 || m >= 120) && ts.some(late)) on.add('mtr' + ln); }
       }),
       ...NIGHT_LRT.map(async id => {
         const d = await lrtSta(memo, id); if (d.__err) return; good++;
@@ -76,7 +93,8 @@ export async function etaFor(memo, co, r, stopId, seq, aseq){
   try {
     if (co === 'kmb') {
       const d = await kmbStop(memo, stopId); if (d.__err) throw d.__err; if (d.generated_timestamp) syncClock(d.generated_timestamp);
-      for (const e of d.data || []) if (e.route === r.route && bound.includes(e.dir) && String(e.service_type) === String(r.serviceType)) add(T(e.eta), rmkOf(e.rmk_tc, e.rmk_en));
+      const types = new Set([r, ...busSibs(r, co, stopId, aseq != null ? r.stops[co][aseq] : null)].map(x => String(x.serviceType)));      // 同方向、一樣到你落車站嘅其他班次類別都搭得
+      for (const e of d.data || []) if (e.route === r.route && bound.includes(e.dir) && types.has(String(e.service_type))) add(T(e.eta), rmkOf(e.rmk_tc, e.rmk_en));
     } else if (co === 'ctb') {
       const d = await once(memo, `ctb${stopId}/${r.route}`, () => J(`https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stopId}/${encodeURIComponent(r.route)}`)); if (d.__err) throw d.__err;
       for (const e of d.data || []) if (bound.includes(e.dir)) add(T(e.eta), rmkOf(e.rmk_tc, e.rmk_en));

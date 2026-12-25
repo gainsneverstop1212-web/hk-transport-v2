@@ -38,8 +38,22 @@ function mine(){
   }
   return [...out];
 }
-// 巴士號碼要有上文下理先算（「第1A號線」、「1A、2及6號線」、「Routes 1A and 2」），免得日期、時間入面嘅數字當咗係路線
-export const hitsRoute = (text, k) => new RegExp(`(^|第|路線|號線|routes?\\s*|、|及|和|與|,\\s*|and\\s+)${k}(號|線|、|及|和|與|,|\\s|$)`, 'i').test(text);
+// 巴士號碼要有上文下理先算（「第1A號線」、「1A、2及6號線」、「bus routes 1A, 2 and 6」），
+// 免得日期、時間、「Route 3」幹線、「1 號碼頭」入面嘅數字當咗係巴士路線（以前英文版見到個 1 字就話 1 號巴士受影響）
+const RT = '[A-Z]{0,2}\\d{1,3}[A-Z]{0,2}', LIST = `${RT}(?:號?(?:線)?\\s*(?:、|，|,|及|和|與|或|&|\\band\\b|\\s)+\\s*(?:第)?${RT})*`;
+const RX = [`(?:第|路線)\\s*(${LIST})(?![A-Z\\d]|\\s*號?\\s*(?:幹線|閘|碼頭|風球|出口|月台|泊位))`, `(${LIST})\\s*號(?:巴士|小巴|專線小巴)?(?:路線|線)`, `\\b(?:routes?|service)\\s*(?:nos?\\.?)?\\s*(${LIST})\\b`].map(x => new RegExp(x, 'gi'));
+const rtCache = new Map();
+export function newsRoutes(text){
+  if (rtCache.has(text)) return rtCache.get(text);
+  const out = new Set();
+  for (const p of text.split(/[\n。；]+|\.\s(?=[A-Z][a-z])/)) {
+    if (!/巴士|小巴|路線|號線|九巴|城巴|嶼巴|\bbus|minibus|KMB|Citybus|NLB|GMB|Long Win/i.test(p)) continue;
+    for (const rx of RX) for (const m of p.matchAll(rx)) for (const t of m[1].match(new RegExp(RT, 'gi')) || []) out.add(t.toUpperCase());
+  }
+  if (rtCache.size > 200) rtCache.clear();
+  rtCache.set(text, out); return out;
+}
+export const hitsRoute = (text, k) => newsRoutes(text).has(k);
 export const hits = (text, keys) => keys.some(k => /^[0-9A-Z]+$/.test(k) ? hitsRoute(text, k) : text.includes(k));
 function draw(){
   if (!items) return;

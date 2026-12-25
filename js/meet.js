@@ -1,6 +1,6 @@
 // 港住走 · 約人模式：揀地點同時間，逐個人計幾點出門，大家先會同時到
 // 冇伺服器：分享嘅連結只有地點同時間，朋友嘅出發地點只會存喺你部機
-import {S, esc, store, L, hhmm, mins, now, dist, inHK, icon, toast, tilesFor} from './core.js';
+import {inText, S, esc, store, L, hhmm, mins, now, dist, inHK, icon, toast, tilesFor} from './core.js';
 import {openPage, back, on, emit} from './ui.js';
 import {planTrip, planTo, friendlyDT, localDT, fromLocalDT} from './plan.js';
 import {pickPlace} from './saved.js';
@@ -77,7 +77,7 @@ function rowHtml(r, i){
   else if (x?.late !== undefined) right = `<small class="late">${x.late ? L(`最快 ${hhmm(x.late)} 到`, `Earliest ${hhmm(x.late)}`) : L('搵唔到路線', 'No route')}</small>`;
   else if (x?.err) right = `<small class="late">${L('計唔到', 'Failed')}</small>`;
   return `<li><div class="mt-h">${r.me ? `<b class="mt-n">${r.name}</b>` : `<input class="mt-n" id="${nameId}" data-n="${i - 1}" maxlength="12" autocomplete="off" value="${esc(r.name)}" aria-label="${L('朋友個名', 'Friend’s name')}">`}<span class="mt-r">${right}</span></div>
-    <div class="mt-f"><button class="lk" type="button" data-m="from" data-i="${i}">${r.from ? L('由 ', 'From ') + esc(r.from.label) : L('揀出發地點', 'Choose a starting point')}${icon.chev}</button>${r.me ? '' : `<button class="round" type="button" data-m="del" data-i="${i - 1}" aria-label="${esc(L('刪除 ', 'Remove ') + r.name)}">${icon.x}</button>`}</div>${sub}</li>`;
+    <div class="mt-f"><button class="lk" type="button" data-m="from" data-i="${i}">${r.from ? L('由 ', 'From ') + esc(inText(r.from.label)) : L('揀出發地點', 'Choose a starting point')}${icon.chev}</button>${r.me ? '' : `<button class="round" type="button" data-m="del" data-i="${i - 1}" aria-label="${esc(L('刪除 ', 'Remove ') + r.name)}">${icon.x}</button>`}</div>${sub}</li>`;
 }
 function draw(){
   if (!pg) return;
@@ -85,12 +85,15 @@ function draw(){
   if (ae?.dataset?.n != null && pg.contains(ae)) return;       // 打緊名就唔好重畫
   const list = rows(), late = [...res.values()].map(x => x.late).filter(Boolean), ok = meet.dest && [...res.values()].some(x => x.o);
   const next = late.length ? Math.ceil((Math.max(...late) + 5 * 60000) / 300000) * 300000 : 0;
+  const warn = next ? `<p class="wx wx-amber"><span>${L('有人趕唔切。', 'Someone can’t make it. ')}<button type="button" class="in" data-m="later" data-t="${next}">${L(`改為 ${hhmm(next)}`, `Move to ${hhmm(next)}`)}</button></span></p>` : '';
+  // 揀緊時間：淨係換下面嘅結果，唔郁個輸入格，費事 iPhone 個滾輪轉到一半閂咗
+  if (ae?.id === 'mtAt' && pg.contains(ae)) { pg.querySelector('#mtW').innerHTML = warn; pg.querySelector('.mt-l').innerHTML = list.map(rowHtml).join(''); return; }
   pg.innerHTML = `<header class="pg-h stuck"><button class="round" data-m="back" type="button" aria-label="${L('返回', 'Back')}">${icon.back}</button><b>${L('約人', 'Meet up')}</b></header>
   <div class="wrap narrow">
     <h1 class="mt-t">${meet.dest ? esc(meet.dest.label) : L('喺邊度等？', 'Where to meet?')}</h1>
     <div class="mt-c"><button class="btn-d" type="button" data-m="dest">${meet.dest ? L('改地點', 'Change place') : L('揀地點', 'Choose place')}</button>
     <label class="mt-at"><span>${L('幾點到', 'Arrive at')}</span><input type="datetime-local" id="mtAt" value="${localDT(meet.at)}" min="${localDT(now())}"></label></div>
-    ${next ? `<p class="wx wx-amber"><span>${L('有人趕唔切。', 'Someone can’t make it. ')}<button type="button" class="in" data-m="later" data-t="${next}">${L(`改為 ${hhmm(next)}`, `Move to ${hhmm(next)}`)}</button></span></p>` : ''}
+    <div id="mtW">${warn}</div>
     <section class="card"><ul class="mt-l">${list.map(rowHtml).join('')}</ul><button class="btn-d sm" type="button" data-m="add">${L('加朋友', 'Add a friend')}</button></section>
     ${meet.dest ? `<button class="btn-y big" type="button" data-m="share">${icon.share}<span>${L('分享俾朋友', 'Share')}</span></button>` : ''}
     ${ok && res.get(0)?.o ? `<div class="trip-links"><button class="lk" type="button" data-m="plan">${L('睇我嘅路線', 'My route')}${icon.chev}</button><button class="lk" type="button" data-m="end">${L('取消約會', 'Cancel meet-up')}</button></div>` : meet.dest ? `<button class="lk" type="button" data-m="end">${L('取消約會', 'Cancel meet-up')}</button>` : ''}
@@ -103,9 +106,10 @@ export function openMeet(){
   pg.addEventListener('close', () => { pg = null; if (meet && !meet.dest) meet = null; });
   const p = pg;
   p.addEventListener('change', e => {
-    if (e.target.id === 'mtAt') { const v = fromLocalDT(e.target.value); if (isNaN(v) || v < now()) { toast(L('揀一個未到嘅時間', 'Pick a time in the future')); draw(); return; } meet.at = v; save(); calc(); }
+    if (e.target.id === 'mtAt') { const v = fromLocalDT(e.target.value); if (isNaN(v) || v < now() || v === meet.at) return; meet.at = v; save(); calc(); }      // 未到嘅時間先用；揀完（失焦）再講
     if (e.target.dataset.n != null) { const f = meet.people[+e.target.dataset.n]; if (f) { f.name = e.target.value.trim() || f.name; save(); } setTimeout(draw, 0); }
   });
+  p.addEventListener('focusout', e => { if (e.target.id !== 'mtAt') return; const v = fromLocalDT(e.target.value); if (isNaN(v) || v < now()) toast(L('揀一個未到嘅時間', 'Pick a time in the future')); setTimeout(() => { if (pg === p) draw(); }, 200); });
   p.addEventListener('click', e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
     const a = b.dataset.m, i = +b.dataset.i;

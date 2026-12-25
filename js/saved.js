@@ -1,12 +1,14 @@
 // 港住走 · 我的：常用地點、收藏路線、設定（「幾時出門」喺 home.js）
 import {S, $, esc, store, L, nm, liftTime, isLiftPeak, APP_VER, mins, hhmm, flaps, dayIdx, tilesFor, routeTiles, lineTiles, lrtTiles, lineName, stopName, reachMin, stopLoc, dist, coTag, icon, saveSettings, clearData, refreshDb, onCellular, toast, applyTextSize, applyTheme} from './core.js';
-import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
+import {cycle, etaFor, mtrBoard, lrtBoard, ttEst} from './eta.js';
 import {on, holding, emit, places, placeName, placeList, savePlaces, favs, toggleFav, openSheet, closeSheet, openPage, back, attachPicker} from './ui.js';
 import {openRoute} from './route.js';
 import {learned, describe, clearHabits, scheduleHabitNotifs} from './habit.js';
 import {openReport, reportLine} from './report.js';
 import {openMeet, meetLine} from './meet.js';
 import {openLast} from './lastcall.js';
+import {openMorning} from './morning.js';
+import {openWall} from './wall.js';
 import {pushAvail, pushOn, pushEnable, pushDisable} from './push.js';
 import {PUSH_URL} from './push-config.js';
 import {accountHtml, onAccountClick, mountGoogleBtn} from './account.js';
@@ -17,11 +19,10 @@ const PUSH_WANTED = !!PUSH_URL;
 let confirmCell = false, favEta = new Map(), favAt = 0, favSort = store.get('favSort', 'near');
 const placeByKey = k => k === 'home' ? places.home : k === 'work' ? places.work : k?.startsWith('c') ? (places.custom || [])[+k.slice(1)] : null;
 export function initSaved(){
-  $('v-saved').innerHTML = `<div class="wrap"><div>
-    <h2 class="sec">${L('常用地點', 'Places')}</h2><div id="plc" class="plc"></div>
-    <div class="plc tools" id="tools"></div></div>
-    <div>    <div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div class="seg sm" id="favSortSeg" role="group" aria-label="${L('常用路線排序', 'Sort pinned routes')}"><button type="button" data-a="favSort" data-v="near" aria-pressed="${favSort === 'near'}">${L('最近你', 'Nearest')}</button><button type="button" data-a="favSort" data-v="recent" aria-pressed="${favSort !== 'near'}">${L('最近加入', 'Recent')}</button></div></div><div id="favl" class="favs"></div>
-    <div id="setGo" class="plc"></div></div></div>`;
+  $('v-saved').innerHTML = `<div class="wrap"><div class="sv-1">
+    <div class="sv-p"><h2 class="sec">${L('常用地點', 'Places')}</h2><div id="plc" class="plc"></div></div>
+    <div class="sv-f"><div class="sec-h"><h2 class="sec">${L('常用路線', 'Pinned routes')}</h2><div class="seg sm" id="favSortSeg" role="group" aria-label="${L('常用路線排序', 'Sort pinned routes')}"><button type="button" data-a="favSort" data-v="near" aria-pressed="${favSort === 'near'}">${L('最近你', 'Nearest')}</button><button type="button" data-a="favSort" data-v="recent" aria-pressed="${favSort !== 'near'}">${L('最近加入', 'Recent')}</button></div></div><div id="favl" class="favs"></div></div></div>
+    <div><h2 class="sec">${L('日常工具', 'Tools')}</h2><div class="plc tools" id="tools"></div><div id="setGo" class="plc"></div></div></div>`;
   $('v-saved').addEventListener('click', onClick);
   $('v-saved').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.fav-row[data-fid]')) { e.preventDefault(); onClick(e); } });
   on('account', () => { drawAcct(); drawTools(); });
@@ -55,11 +56,11 @@ async function draw(){
 }
 function drawTools(){
   const row = (a, ic, t, s) => `<button class="tool-r" type="button" data-a="${a}"><span class="plc-i">${ic}</span><span class="plc-t"><b>${t}</b><small>${esc(s)}</small></span>${icon.chev}</button>`;
-  $('tools').innerHTML = row('meet', icon.people, L('約人', 'Meet up'), meetLine()) + row('last', icon.moon, L('散水時間', 'Last call'), L('今晚最遲幾點走，先有車返屋企', 'The latest you can leave and still get home')) + row('report', icon.chart, L('每月報告', 'Monthly report'), reportLine());
+  $('tools').innerHTML = row('meet', icon.people, L('約人', 'Meet up'), meetLine()) + row('last', icon.moon, L('散水時間', 'Last call'), L('今晚最遲幾點走，先有車返屋企', 'The latest you can leave and still get home')) + row('morning', icon.clock, L('聽日返工', 'Work tomorrow'), L('聽朝幾點起身、幾點出門', 'When to get up and when to leave')) + row('report', icon.chart, L('每月報告', 'Monthly report'), reportLine()) + row('wall', icon.list, L('大屏班次牌', 'Departure board'), L('舊手機、平板擺門口，一眼睇晒附近班次', 'Prop up an old phone or tablet by the door'));
   $('setGo').innerHTML = row('settings', icon.gear, L('設定', 'Settings'), L('登入、字體大小、深淺色、步速、樓層、車費', 'Sign in, text size, appearance, pace, floors, fares'));
 }
 function drawPlaces(){
-  const row = (k, lab, p) => `<button class="tool-r" type="button" data-a="${p ? 'edit' : 'set'}" data-k="${k}"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(p ? placeName(k, p) : lab)}</b><small>${p ? esc(p.label) : L('未設定', 'Not set')}</small></span>${icon.chev}</button>`;
+  const row = (k, lab, p) => `<button class="tool-r" type="button" data-a="${p ? 'edit' : 'set'}" data-k="${k}"><span class="plc-i">${k === 'home' ? icon.home : k === 'work' ? icon.work : icon.place}</span><span class="plc-t"><b>${esc(p ? placeName(k, p) : lab)}</b>${p && placeName(k, p) === p.label ? '' : `<small>${p ? esc(p.label) : L('未設定', 'Not set')}</small>`}</span>${icon.chev}</button>`;
   $('plc').innerHTML = row('home', L('屋企', 'Home'), places.home) + row('work', L('公司／學校', 'Work or School'), places.work)
     + (places.custom || []).map((c, i) => row('c' + i, c.label, c)).join('')
     + `<button class="lk addp" data-a="add" type="button">${L('加地點', 'Add place')}${icon.chev}</button>`;
@@ -122,17 +123,6 @@ async function togglePush(b){
   drawSettings();
 }
 // 一鍵回程：同一條路線、相反方向，喺同一個地方附近嘅車站（例如返工搭 1A 去尖沙咀，回程就係 1A 返嚟嗰邊）
-function reverseOf(d){
-  const r = S.DB.routeList[d.key], here = S.DB.stopList[d.stop]?.location;
-  if (!r || !here) return null;
-  let best = null;
-  for (const [k, x] of Object.entries(S.DB.routeList)) {
-    if (k === d.key || x.route !== r.route || !x.stops[d.co] || nm(x.dest) === nm(r.dest)) continue;
-    if (x.orig?.zh !== r.dest?.zh && x.dest?.zh !== r.orig?.zh) continue;
-    for (const id of x.stops[d.co]) { const p = S.DB.stopList[id]?.location; if (!p) continue; const m = dist(p, here); if (m < 400 && (!best || m < best.m)) best = {key: k, stop: id, m}; }
-  }
-  return best;
-}
 function favStopId(d){ return d.kind === 'mtr' ? d.sta : d.stop; }
 function favDist(d){
   if (!S.here) return Infinity;
@@ -156,8 +146,9 @@ function findFavRouteKey(d){
   }
   return null;
 }
-const fmtDist = m => !isFinite(m) ? '' : m < 1000 ? `${Math.round(m)}${L(' 米', ' m')}` : `${(m / 1000).toFixed(1)} km`;
+const fmtDist = m => !isFinite(m) ? '' : m < 1000 ? `${Math.round(m)}${L(' 米', ' m')}` : `${(m / 1000).toFixed(1)}${L(' 公里', ' km')}`;
 async function drawFavs(){
+  $('v-saved').classList.toggle('hasfav', favs.size > 0);        // 有常用路線：排最頂，日日睇嘅係佢
   const el = $('favl'), seg = $('favSortSeg');
   if (seg) {
     seg.hidden = favs.size < 2;
@@ -180,18 +171,18 @@ export async function loadFavEta(){
         if (d.kind === 'bus') {
           const srcs = Array.isArray(d.srcs) && d.srcs.length ? d.srcs : [{co: d.co, stop: d.stop, seq: d.seq, key: d.key}];
           const res = await Promise.all(srcs.map(s => { const r = S.DB.routeList[s.key || d.key]; return r ? etaFor(memo, s.co, r, s.stop, s.seq) : {list: []}; }));
-          if (res.length && res.every(x => x.err)) throw 0;
+          if (res.length && res.every(x => x.err)) { if (!(favEta.get(id) || []).some(e => !e.tt && mins(e.t) >= 0)) { const e = ttEst(srcs.map(s => ({...s, key: s.key || d.key}))); e.length ? favEta.set(id, e) : favEta.delete(id); } throw 0; }
           favEta.set(id, res.flatMap(x => x.list).sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000));
         }
-        else if (d.kind === 'mtr') { const rows = await mtrBoard(memo, d.sta, [d.line]); favEta.set(id, rows.find(x => x.dir === d.dir && x.dest === d.dest)?.etas || []); }
-        else if (d.kind === 'lrt') { const rows = await lrtBoard(memo, d.stop); favEta.set(id, rows.find(x => x.route === d.route && x.dest?.zh === d.dest?.zh)?.etas || []); }
+        else if (d.kind === 'mtr') { const rows = await mtrBoard(memo, d.sta, [d.line]); if (rows.every(x => x.err)) throw 0; favEta.set(id, rows.find(x => x.dir === d.dir && x.dest === d.dest)?.etas || []); }
+        else if (d.kind === 'lrt') { const rows = await lrtBoard(memo, d.stop); if (rows.every(x => x.err)) throw 0; favEta.set(id, rows.find(x => x.route === d.route && x.dest?.zh === d.dest?.zh)?.etas || []); }
         favErr.delete(id);
       } catch { favErr.add(id); }
     }));
   }
   await favJob;
 }
-// limit：首頁只要最近幾條，唔使取消掣同回程掣
+// limit：首頁只要最近幾條，唔使取消掣
 export function favRows(limit){
   const entries = [...favs].filter(([, d]) => d && typeof d === 'object');
   if ((limit || favSort === 'near') && S.here) entries.sort((a, b) => favDist(a[1]) - favDist(b[1]) || (b[1].at || 0) - (a[1].at || 0));
@@ -201,23 +192,23 @@ export function favRows(limit){
     const tiles = d.kind === 'mtr' ? lineTiles(d.line) : d.kind === 'lrt' ? lrtTiles(d.route) : tilesFor(r);
     const title = d.kind === 'mtr' ? stopName(d.dest) : nm(d.kind === 'lrt' ? d.dest : r?.dest);
     const dm = fmtDist(favDist(d));
-    const sub = (d.kind === 'mtr' ? lineName(d.line) + ' · ' + stopName(d.sta) : stopName(d.stop)) + (dm ? ' · ' + dm : '');
+    const sub = (d.kind === 'mtr' ? lineName(d.line) + ' · ' + stopName(d.sta) : stopName(d.stop));
     const all = (favEta.get(id) || []).filter(e => mins(e.t) >= 0), far = favDist(d);
     // 同附近車站一致：行得到嘅站，大字係趕得切嗰班，趕唔切嘅縮細劃線
     const need = S.here && far < 1500 ? reachMin(far) : 0, okI = all.findIndex(e => mins(e.t) >= need), i0 = Math.max(0, okI), l = all.slice(i0);
     const miss = i0 ? `<s class="miss" aria-label="${L('趕唔切嘅班次', 'Too soon to catch')}">${mins(all[i0 - 1].t) <= 0 ? L('即將', 'Now') : mins(all[i0 - 1].t)}</s>` : '';
-    const rev = !limit && d.kind === 'bus' && reverseOf(d) ? `<button class="rev" type="button" data-a="rev" data-fid="${esc(id)}" aria-label="${L('睇回程', 'Return trip')}">${L('睇回程', 'Return trip')}</button>` : '';
-    return `<div class="row fav-row${limit ? ' ns' : ''}" data-fid="${esc(id)}" role="button" tabindex="0" aria-label="${esc((d.kind === 'mtr' ? lineName(d.line) : d.route || r?.route || '') + ' ' + L('往', 'to') + ' ' + title + (l[0] ? '，' + (mins(l[0].t) <= 0 ? L('即將到站', 'arriving now') : mins(l[0].t) >= 60 ? hhmm(l[0].t) : L(`${mins(l[0].t)} 分鐘後到`, `in ${mins(l[0].t)} minutes`)) : ''))}">${tiles}<div class="dst"><b>${esc(title)}</b><small>${esc(sub)}</small>${rev}</div>
-      <div class="eta">${l.length ? `<div class="big${l[0].sched ? ' sched' : ''}${okI < 0 ? ' gone' : ''}">${miss}${flaps(mins(l[0].t) <= 0 ? L('即將', 'Now') : mins(l[0].t) >= 60 ? hhmm(l[0].t) : String(mins(l[0].t)), 'fv' + id)}${mins(l[0].t) > 0 && mins(l[0].t) < 60 ? `<span class="u">${L('分', 'min')}</span>` : ''}</div>${l[1] ? `<small>${L('之後 ', 'then ')}${mins(l[1].t) >= 60 ? hhmm(l[1].t) : mins(l[1].t) + L(' 分', ' min')}</small>` : ''}` : `<span class="none">${favErr.has(id) ? L('暫時攞唔到資料', 'Unavailable') : favEta.has(id) ? L('暫無班次', 'No service') : L('載入中…', 'Loading…')}</span>`}</div>
+    return `<div class="row fav-row${limit ? ' ns' : ''}" data-fid="${esc(id)}" role="button" tabindex="0" aria-label="${esc((d.kind === 'mtr' ? lineName(d.line) : d.route || r?.route || '') + ' ' + L('往', 'to') + ' ' + title + (l[0] ? '，' + (mins(l[0].t) <= 0 ? L('即將到站', 'arriving now') : mins(l[0].t) >= 60 ? hhmm(l[0].t) : L(`${mins(l[0].t)} 分鐘後到`, `in ${mins(l[0].t)} minutes`)) : ''))}">${tiles}<div class="dst"><b>${esc(title)}</b><small>${esc(sub)}${dm ? ` <span class="nw">· ${dm}</span>` : ''}</small></div>
+      <div class="eta">${l.length ? `<div class="big${l[0].sched ? ' sched' : ''}${okI < 0 ? ' gone' : ''}">${miss}${flaps(mins(l[0].t) <= 0 ? L('即將', 'Now') : mins(l[0].t) >= 60 ? hhmm(l[0].t) : String(mins(l[0].t)), 'fv' + id)}${mins(l[0].t) > 0 && mins(l[0].t) < 60 ? `<span class="u">${L('分', 'min')}</span>` : ''}</div>${l[0].tt ? `<small>${L('按時間表估計', 'Timetable estimate')}</small>` : l[1] ? `<small>${L('之後 ', 'then ')}${mins(l[1].t) >= 60 ? hhmm(l[1].t) : mins(l[1].t) + L(' 分', ' min')}</small>` : ''}` : `<span class="none">${favErr.has(id) ? L('暫時攞唔到資料', 'Unavailable') : favEta.has(id) ? L('暫無班次', 'No service') : L('載入中…', 'Loading…')}</span>`}</div>
       ${limit ? '' : `<button class="star" type="button" data-unfav="${esc(id)}" aria-pressed="true" aria-label="${L('取消常用', 'Unpin')}">${icon.star(true)}</button>`}</div>`;
   }).join('');
 }
 export const setPlace = (k, p) => { const old = placeByKey(k) || {}, v = {lat: p.lat, lng: p.lng, label: p.label}; if (old.name) v.name = old.name; if (old.ord != null) v.ord = old.ord; if (k === 'home') places.home = v; else if (k === 'work') places.work = v; else places.custom[+k.slice(1)] = v; savePlaces(); };
-export function pickPlace(title, done0){
+// own：設定緊自己嘅地點，唔好建議已經有嘅地點（例如設定公司就唔好出「屋企」）
+export function pickPlace(title, done0, own){
   const done = p => closeSheet(() => done0(p));                // 等面板真係關咗先繼續
   openSheet(`<h2 class="sh-title">${esc(title)}</h2><div class="search">${icon.search}<input id="pp" type="search" autocomplete="off" placeholder="${L('搜尋地方、大廈或者車站', 'Search a place, building or stop')}"><div class="results" id="ppR"></div></div>
     ${S.here ? `<button class="btn-d big kb-hide" id="ppHere" type="button">${icon.gps}<span>${L('用而家嘅位置', 'Use current location')}</span></button>` : ''}`, card => {
-    attachPicker(card.querySelector('#pp'), card.querySelector('#ppR'), p => done(p), {places: true, saved: true});
+    attachPicker(card.querySelector('#pp'), card.querySelector('#ppR'), p => done(p), {places: true, saved: !own});
     card.querySelector('#ppHere')?.addEventListener('click', () => { done({lat: S.here.lat, lng: S.here.lng, label: S.here.mode === 'gps' ? L('我嘅位置', 'My location') : S.here.label}); });
     setTimeout(() => card.querySelector('#pp').focus(), 80);
   });
@@ -250,8 +241,8 @@ export function editPlaces(){
         [o[i - 1], o[i]] = [o[i], o[i - 1]]; o.forEach((x, n) => { x[2].ord = n; });
         savePlaces(); editPlaces();
       }
-      else if (b.dataset.new === 'add') pickPlace(L('加地點', 'Add a place'), addPlace);
-      else { const k = b.dataset.new; pickPlace(k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => { setPlace(k, p); editPlaces(); }); }
+      else if (b.dataset.new === 'add') pickPlace(L('加地點', 'Add a place'), addPlace, true);
+      else { const k = b.dataset.new; pickPlace(k === 'home' ? L('設定屋企', 'Set Home') : L('設定公司／學校', 'Set Work or School'), p => { setPlace(k, p); editPlaces(); }, true); }
     };
   });
 }
@@ -266,7 +257,7 @@ function editPlace(k, fresh){
     const keep = () => { const v = inp.value.trim(), q = placeByKey(k); if (!q) return; if (v && v !== def) q.name = v; else delete q.name; savePlaces(); };
     card.querySelector('#peOk').onclick = () => { keep(); after(); };
     inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); keep(); after(); } };
-    card.querySelector('#peLoc').onclick = () => { keep(); pickPlace(L('改地點', 'Change place'), x => { setPlace(k, x); editPlace(k); }); };
+    card.querySelector('#peLoc').onclick = () => { keep(); pickPlace(L('改地點', 'Change place'), x => { setPlace(k, x); editPlace(k); }, true); };
     card.querySelector('#peDel').onclick = () => removePlace(k, after);
   });
 }
@@ -279,19 +270,20 @@ function onClick(e){
   // 打完樓層直接撳其他設定：iPhone 唔會自動離開輸入格，要幫手收，否則設定改咗但畫面唔變
   if (document.activeElement?.dataset?.floor != null) document.activeElement.blur();
   if (b.dataset.unfav) { e.stopPropagation(); toggleFav(b.dataset.unfav); return; }
-  if (b.dataset.a === 'rev') { e.stopPropagation(); const d = favs.get(b.dataset.fid), x = d && reverseOf(d); if (x) openRoute(x.key, x.stop); else toast(L('搵唔到回程方向', 'No return direction found')); return; }
   if (b.dataset.fid && !b.dataset.a) { openFav(b.dataset.fid); return; }
   const a = b.dataset.a, k = b.dataset.k;
   const get = placeByKey;
   if (a === 'settings') openSettings();
   else if (a === 'meet') openMeet();
   else if (a === 'last') openLast();
+  else if (a === 'morning') openMorning();
+  else if (a === 'wall') openWall();
   else if (a === 'report') openReport();
   else if (a === 'push') togglePush(b);
-  else if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => setPlace(k, p));
+  else if (a === 'set') pickPlace(L('設定地點', 'Set place'), p => setPlace(k, p), true);
   else if (a === 'edit') editPlace(k);
   else if (a === 'theme') { S.set.theme = b.dataset.v; saveSettings(); applyTheme(); drawSettings(); }
-  else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), addPlace);
+  else if (a === 'add') pickPlace(L('加常用地點', 'Add a place'), addPlace, true);
   else if (a === 'favSort') { favSort = b.dataset.v; store.set('favSort', favSort, true); drawFavs(); }
   else if (a === 'fareType') { S.set.fareType = b.dataset.v; saveSettings(); emit('fareType', b.dataset.v); drawSettings(); toast(L('已更新車費類別', 'Fare type updated')); }
   else if (a === 'lang') { if (S.set.lang === b.dataset.v) return; S.set.lang = b.dataset.v; saveSettings(); try { sessionStorage.setItem('hkgo:reopen', 'settings'); } catch {} location.reload(); }

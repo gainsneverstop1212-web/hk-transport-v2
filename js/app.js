@@ -8,6 +8,7 @@ import {initRoute} from './route.js';
 import {initPlan} from './plan.js';
 import {initSaved, openSettings} from './saved.js';
 import {initNews} from './news.js';
+import {openWall} from './wall.js';
 import {initTrip} from './trip.js';
 import {initWx} from './wx.js';
 import {initAlerts, pushLines} from './alerts.js';
@@ -87,7 +88,12 @@ async function boot(){
   else if (saved) setHere({...saved, mode: 'manual'});
   // 一開就要有答案：超過 10 分鐘冇用就由首頁開始；啱啱先切走過就留返喺原本嗰頁
   const tab0 = Date.now() - store.get('tabAt', 0) < 600000 ? store.get('tab', 'near') : 'near';
-  go(dueCommute() || tab0 === 'news' ? 'near' : tab0);      // 通勤時間一開就見到倒數
+  // 長按 app 圖示嘅捷徑（iPhone 可以用「捷徑」app 開同一條網址）
+  const jump = new URLSearchParams(location.search).get('go');
+  if (jump) history.replaceState(history.state, '', location.pathname + location.hash);
+  if (jump === 'home' || jump === 'work') emit('goto', jump);
+  if (jump === 'wall') setTimeout(openWall, 300);
+  go(jump === 'route' ? 'route' : jump || dueCommute() || tab0 === 'news' ? 'near' : tab0);      // 通勤時間一開就見到倒數
   safe('meet', initMeet); safe('last', initLast); loadExits().then(() => emit('exits'));
   // 自動開啟長期實時定位（唔使撳「定位」掣；如果未授權而瀏覽器要求先有手勢，首次輕觸畫面都會自動啟動）
   let wantAuto = wantGps && !store.get('gpsDenied', false);

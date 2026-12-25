@@ -1,7 +1,7 @@
 // 港住走 · 附近車站
 import {S, $, esc, destHtml, store, L, nm, dist, stopsWithin, walkMin, doorMin, reachMin, goText, mins, hhmm, flaps, routeTiles, lineTiles, lrtTiles, tilesFor, routeLabel, lineName, lineColor, coTag, coName,
   stopLoc, stopName, bearing, compass, icon, FERRY, toast, now, nextDepAfter, stopServiceInfo, isSpecialSvc} from './core.js';
-import {cycle, etaFor, mtrBoard, lrtBoard} from './eta.js';
+import {cycle, etaFor, mtrBoard, lrtBoard, ttEst} from './eta.js';
 import {on, holding, setHere, startGps, stopGps, gpsOn, attachPicker, toggleFav, isFav, openSheet, closeSheet} from './ui.js';
 import {makeMap, pin, youIcon} from './map.js';
 import {openRoute} from './route.js';
@@ -176,8 +176,9 @@ async function loadGroup(g, memo){
   const jobs = [];
   for (const row of g.rows.values()) jobs.push(Promise.all(row.srcs.map(s => etaFor(memo, s.co, S.DB.routeList[s.key || row.key], s.stop, s.seq))).then(res => {
     const ok = res.filter(x => !x.err);
-    if (!ok.length && row.etas.length) { row.stale = true; return; }      // 離線：保留上次資料
+    if (!ok.length && row.etas.some(e => !e.tt && mins(e.t) >= 0)) { row.stale = true; return; }      // 離線：保留上次資料
     row.stale = false; row.err = !ok.length;
+    if (row.err) { row.etas = ttEst(row.srcs.map(s => ({...s, key: s.key || row.key}))); row.note = ''; return; }
     row.etas = ok.flatMap(x => x.list).sort((a, b) => a.t - b.t).filter((e, i, a) => !i || e.t - a[i - 1].t > 45000);
     row.note = ok.map(x => x.note).find(Boolean) || '';
     // 冇實時班次（例如半夜）：按時間表講下一班幾點，清楚標明係時間表
@@ -198,6 +199,17 @@ async function loadGroup(g, memo){
   await Promise.allSettled(jobs);
   if (!(dyn.every(x => x.err) && g.dyn.length)) g.dyn = dyn;
   g.loaded = true;
+}
+// 大屏班次牌：最近 4 個車站嘅全部班次
+export async function wallRows(onPart){
+  if (!groups.length) return null;
+  const memo = cycle(), gs = groups.slice(0, 4); await Promise.all(gs.map(g => loadGroup(g, memo).then(() => onPart?.(wallList(gs)))));
+  return wallList(gs);
+}
+function wallList(gs){
+  const seen = new Set(), out = [];
+  for (const g of gs) for (const r of [...g.rows.values(), ...g.dyn]) { const id = r.kind + (r.line || r.route) + (r.kind === 'mtr' ? r.dest : nm(r.dest)); if (!r.etas.length || seen.has(id)) continue; seen.add(id); out.push({id, kind: r.kind, line: r.line, route: r.route, key: r.key, dest: r.dest, etas: r.etas, at: nm(g.name)}); }
+  return out;
 }
 const filtering = () => filtMode !== 'all' || !!filtQ;
 // 最近嘅站可能全部冇車（例如深夜、特別班車站）：數夠 3 個有車嘅站先停，最多睇 8 個
@@ -325,7 +337,7 @@ function groupHtml(g, i){
   const head = `<div class="stop-h"><span class="num">${i + 1}</span><div class="stop-t"><h2>${esc(nm(g.name))}</h2><p>${[...g.cos].map(coTag).join(' ')}${g.heading != null ? ` <span class="dir">${icon.arrow(g.heading)}${L(`往${compass(g.heading)}行`, `heading ${compass(g.heading)}`)}</span>` : ''}</p>${ent && ent.d < 600 ? `<p class="ent">${L(`最近入口 ${esc(exitTxt(ent))} · ${Math.max(5, Math.round(ent.d / 5) * 5)} 米`, `Nearest: ${esc(exitTxt(ent))} · ${Math.max(5, Math.round(ent.d / 5) * 5)} m`)}</p>` : ''}</div>
     <div class="dist"><strong>${dm}<span>${L(' 米', ' m')}</span></strong><span>${L(`步行約 ${g.walk} 分鐘`, `${g.walk} min walk`)}</span></div></div>`;
   if (g.loaded && !lv.length) {
-    return `<details class="stop compact" aria-label="${esc(nm(g.name))}"><summary>${head}<p class="idle-line">${L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)}</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;
+    return `<details class="stop compact" aria-label="${esc(nm(g.name))}"><summary>${head}<p class="idle-line">${all.some(r => r.err) ? L(`暫時攞唔到班次 · ${all.length} 條路線`, `Times unavailable · ${all.length} routes`) : L(`暫時冇班次 · ${all.length} 條路線`, `No departures now · ${all.length} routes`)}</p></summary>${idle.map(r => rowHtml(g, r)).join('')}</details>`;
   }
   // 一個站太多路線：先列頭幾條，其餘撳開先睇
   const cut = !showAll && !filt && lv.length > FEW_ROWS + 1 ? FEW_ROWS : lv.length;
@@ -361,7 +373,7 @@ export function render(){
   const n = groups.length;
   const radSel = `<label class="rad"><span class="sr">${L('範圍', 'Radius')}</span><select id="rad">${RADII.map(r => `<option value="${r}"${String(S.set.radius) === String(r) ? ' selected' : ''}>${r === 'auto' ? L('自動範圍', 'Auto') : r + L(' 米', ' m')}</option>`).join('')}</select></label>`;
   const adv = n && (showAll || String(S.set.radius) !== 'auto');      // 範圍、篩選路線：睇全部車站先需要
-  let h = adv ? `<div class="status"><div class="st-l"><b>${n ? L(`${effR} 米內 ${n} 個站`, `${n} stops · ${effR} m`) : L(`${effR} 米內冇車站`, `No stops within ${effR} m`)}</b>${note ? `<span class="wide">${esc(note)}</span>` : ''}</div>${radSel}</div>` : '';
+  let h = adv ? `<div class="status"><div class="st-l"><b>${n ? L(`${effR} 米內 ${n} 個站`, `${n} stop${n === 1 ? '' : 's'} · ${effR} m`) : L(`${effR} 米內冇車站`, `No stops within ${effR} m`)}</b>${note ? `<span class="wide">${esc(note)}</span>` : ''}</div>${radSel}</div>` : '';
   if (S.here.mode === 'gps' && S.here.acc > 50) h += `<div class="notice gpsn"><p>${L(`定位誤差 ±${Math.round(S.here.acc)} 米，車站可能唔準`, `Accuracy ±${Math.round(S.here.acc)} m. Stops may be off`)}${S.here.acc > 800 ? `<br><small>${L('誤差咁大，多數係手機冇開「精確位置」：iPhone 去 設定 → 私隱與保安 → 定位服務 → Safari 網站 → 開「精確位置」；Android 去 設定 → 位置 → 開「Google 定位準確度」。', 'This usually means Precise Location is off: iPhone Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.')}</small>` : ''}</p><div><button class="btn-d sm" data-fix="map" type="button">${L('地圖揀位置', 'Pick on map')}</button><button class="btn-d sm" data-fix="search" type="button">${L('搜尋', 'Search')}</button></div></div>`;
   if (mode !== 'map' && n) {
     const door = doorMin(S.here), rows = shownGroups().flatMap(g => [...g.rows.values(), ...g.dyn].map(r => [g, r]));
@@ -475,7 +487,7 @@ function rowSheet(g, key, s, cos, list, note, fav){
   const r = S.DB.routeList[key], st = r.stops[s.co], si = stopServiceInfo(r, s.co, s.seq);
   const opts = st.slice(s.seq + 1).map((id, k) => `<option value="${s.seq + 1 + k}">${esc(stopName(id))}</option>`).join('');
   openSheet(`<div class="sh-head">${tilesFor(r)}<div><b>${L('往', 'To')} ${esc(nm(r.dest))}</b><small>${esc(nm(g.name))} · ${cos.map(coName).join(' + ')}</small></div></div>
-    ${si ? `<p class="sh-hrs${si.nearLast ? ' warn' : ''}">${L('頭班', 'First')} ${si.approx ? '≈' : ''}${si.first} · ${L('尾班', 'Last')} ${si.approx ? '≈' : ''}${si.overnight ? L('翌日 ', 'next day ') : ''}${si.last}${si.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}</p>` : ''}
+    ${si ? `<p class="sh-hrs${si.nearLast ? ' warn' : ''}">${L('頭班', 'First')} ${si.approx ? '≈' : ''}${si.first} · ${L('尾班', 'Last')} ${si.approx ? '≈' : ''}${si.overnight ? L('翌日 ', 'next day ') : ''}${si.last}${si.nearLast ? ' · ' + L('就快尾班車', 'near last dep.') : ''}${si.night ? ' · ' + L('今晚通宵行車', 'running all night tonight') : ''}</p>` : ''}
     <div class="sh-etas">${list.length ? list.slice(0, 3).map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}</small></span>`).join('') : `<span class="none">${esc(note || L('暫無班次', 'No service'))}</span>`}</div>
     <label class="fld"><span>${L('喺邊個站落車？（可以唔揀）', 'Get off at (optional)')}</span><select id="alight"><option value="">${L('未決定', 'Not sure yet')}</option>${opts}</select></label>
     <div class="sh-btns"><button class="btn-y big" id="goTrip" type="button">${icon.door}<span>${L('出門倒數', 'Leave countdown')}</span></button>

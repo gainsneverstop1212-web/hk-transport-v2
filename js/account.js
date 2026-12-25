@@ -8,9 +8,9 @@ import {emit, on, reloadSyncedUI} from './ui.js';
 import {FIREBASE_CONFIG, PROVIDERS, GOOGLE_CLIENT_ID} from './account-config.js';
 
 // 會同步嘅資料（唔包括你最後所在位置、進行中嘅行程、快取）
-export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir', 'carSpots'];
+export const SYNC_KEYS = ['settings', 'places', 'favs2', 'habitLog', 'tripLog', 'tripBuf', 'recentRoutes', 'planRecent', 'destCount', 'destNo', 'nearMode', 'planSort', 'planNoAir', 'carSpots', 'morning'];
 const ARR_KEYS = new Set(['favs2', 'habitLog', 'tripLog', 'recentRoutes', 'planRecent', 'destNo']);
-const OBJ_KEYS = new Set(['settings', 'places', 'destCount', 'carSpots']);
+const OBJ_KEYS = new Set(['settings', 'places', 'destCount', 'carSpots', 'morning']);
 const META = 'syncMeta';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 let be = null, loading = null, user = null, lastSync = store.get('syncAt', 0), upT = null, busy = false, signingIn = false, gsiLoading = null, gsiReady = false;

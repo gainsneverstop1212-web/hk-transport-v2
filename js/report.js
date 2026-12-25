@@ -33,7 +33,7 @@ export function monthStats(m){
 }
 const lname = k => k.startsWith('mtr:') ? lineName(k.slice(4)) : k;
 const dur = m => m < 60 ? L(`${m} 分鐘`, `${m} min`) : L(`${Math.floor(m / 60)} 小時 ${m % 60} 分`, `${Math.floor(m / 60)} h ${m % 60} min`);
-export const reportLine = () => { const s = monthStats(monthOf(now())); return s.n ? L(`今個月 ${s.n} 程，${money(s.fare)}`, `${s.n} trips this month, ${money(s.fare)}`) : L('用出門倒數，就會自動記低', 'Fills in as you use the countdown'); };
+export const reportLine = () => { const s = monthStats(monthOf(now())); return s.n ? L(`今個月 ${s.n} 程，${money(s.fare)}`, `${s.n} trip${s.n === 1 ? '' : 's'} this month, ${money(s.fare)}`) : L('用出門倒數，就會自動記低', 'Fills in as you use the countdown'); };
 
 export function openReport(){
   let m = monthOf(now());
