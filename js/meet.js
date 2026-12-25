@@ -106,6 +106,7 @@ export function openMeet(){
   pg.addEventListener('close', () => { pg = null; if (meet && !meet.dest) meet = null; });
   const p = pg;
   p.addEventListener('change', e => {
+    if (!meet) return;      // 撳返回嗰下個輸入格先失焦，嗰陣已經收咗
     if (e.target.id === 'mtAt') { const v = fromLocalDT(e.target.value); if (isNaN(v) || v < now() || v === meet.at) return; meet.at = v; save(); calc(); }      // 未到嘅時間先用；揀完（失焦）再講
     if (e.target.dataset.n != null) { const f = meet.people[+e.target.dataset.n]; if (f) { f.name = e.target.value.trim() || f.name; save(); } setTimeout(draw, 0); }
   });

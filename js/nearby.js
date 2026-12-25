@@ -435,7 +435,7 @@ async function drawMapOnce(){
     const Lf = window.L;
     map.eachLayer(l => { if (l._hk) map.removeLayer(l); });
     const add = l => { l._hk = 1; l.addTo(map); return l; };
-    add(Lf.circle([S.here.lat, S.here.lng], {radius: effR, color: '#ffc917', weight: 1.5, fillOpacity: .06}));
+    add(Lf.circle([S.here.lat, S.here.lng], {radius: effR, color: '#2f7de1', weight: 1.5, opacity: .55, fillOpacity: .04}));
     if (S.here.mode === 'gps' && S.here.acc > 15) add(Lf.circle([S.here.lat, S.here.lng], {radius: S.here.acc, color: '#3aa0ff', weight: 1, dashArray: '4 4', fillOpacity: .05, interactive: false}));
     if (!map._tapSet) {
       map._tapSet = true;
