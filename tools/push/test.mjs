@@ -70,6 +70,6 @@ status = 410; await tick(env, N); assert.equal(sq.prepare('SELECT COUNT(*) n FRO
 assert.equal(await call('/v1/off', {endpoint: A.sub.endpoint}), 204); assert.equal(sq.prepare('SELECT COUNT(*) n FROM subs').get().n + sq.prepare('SELECT COUNT(*) n FROM jobs').get().n, 0);
 
 // 判斷方法要同 app 一樣
-const app = readFileSync(new URL('../../js/news.js', import.meta.url), 'utf8'), mine = readFileSync(new URL('./worker.mjs', import.meta.url), 'utf8'), g = s => /export const hitsRoute = .*/.exec(s)[0];
-assert.equal(g(app), g(mine)); assert.ok(!hitsRoute('12月5日 10時', '5')); assert.equal(parseNews(xml).length, 2);
+const app = readFileSync(new URL('../../js/news.js', import.meta.url), 'utf8'), mine = readFileSync(new URL('./worker.mjs', import.meta.url), 'utf8'), g = s => /const RT = [^]*?export const hitsRoute = .*/.exec(s)[0];
+assert.equal(g(app), g(mine)); assert.ok(!hitsRoute('12月5日 10時', '5')); assert.ok(hitsRoute('九巴第1A、2及6號線改道', '2')); assert.ok(!hitsRoute('Route 3 closed, buses delayed', '1')); assert.equal(parseNews(xml).length, 2);
 console.log('✓ 背景通知測試合格');

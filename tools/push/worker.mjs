@@ -58,8 +58,21 @@ async function state(env, b){
 }
 const drop = (env, id) => env.DB.batch([env.DB.prepare('DELETE FROM jobs WHERE sid=?').bind(id), env.DB.prepare('DELETE FROM subs WHERE id=?').bind(id)]);
 
-// 同 js/news.js 嘅 hitsRoute 一樣：巴士號碼要有上文下理先算
-export const hitsRoute = (text, k) => new RegExp(`(^|第|路線|號線|routes?\\s*|、|及|和|與|,\\s*|and\\s+)${k}(號|線|、|及|和|與|,|\\s|$)`, 'i').test(text);
+// 由 const RT 到 hitsRoute 同 js/news.js 一字不差（test.mjs 會比對）：巴士號碼要有上文下理先算
+const RT = '[A-Z]{0,2}\\d{1,3}[A-Z]{0,2}', LIST = `${RT}(?:號?(?:線)?\\s*(?:、|，|,|及|和|與|或|&|\\band\\b|\\s)+\\s*(?:第)?${RT})*`;
+const RX = [`(?:第|路線)\\s*(${LIST})(?![A-Z\\d]|\\s*號?\\s*(?:幹線|閘|碼頭|風球|出口|月台|泊位))`, `(${LIST})\\s*號(?:巴士|小巴|專線小巴)?(?:路線|線)`, `\\b(?:routes?|service)\\s*(?:nos?\\.?)?\\s*(${LIST})\\b`].map(x => new RegExp(x, 'gi'));
+const rtCache = new Map();
+export function newsRoutes(text){
+  if (rtCache.has(text)) return rtCache.get(text);
+  const out = new Set();
+  for (const p of text.split(/[\n。；]+|\.\s(?=[A-Z][a-z])/)) {
+    if (!/巴士|小巴|路線|號線|九巴|城巴|嶼巴|\bbus|minibus|KMB|Citybus|NLB|GMB|Long Win/i.test(p)) continue;
+    for (const rx of RX) for (const m of p.matchAll(rx)) for (const t of m[1].match(new RegExp(RT, 'gi')) || []) out.add(t.toUpperCase());
+  }
+  if (rtCache.size > 200) rtCache.clear();
+  rtCache.set(text, out); return out;
+}
+export const hitsRoute = (text, k) => newsRoutes(text).has(k);
 const unx = s => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
 export const parseNews = x => [...x.matchAll(/<message>([\s\S]*?)<\/message>/g)].map(m => { const g = t => unx((new RegExp(`<${t}>([\\s\\S]*?)</${t}>`).exec(m[1]) || [])[1] || ''); return {id: g('msgID'), zh: g('ChinText'), en: g('EngText')}; }).filter(m => m.id && (m.zh || m.en));
 
