@@ -4,7 +4,7 @@ import {openMeet, meetSoon} from './meet.js';
 import {openLast} from './lastcall.js';
 import {openMorning, morningRow, morningHero, atNight} from './morning.js';
 import {on, holding, go, places, placeList, favs} from './ui.js';
-import {planTrip, missPlan, toTrip, planTo, latestTonight, nightOf, tunTxt} from './plan.js';
+import {planTrip, missPlan, toTrip, planTo, lastTonight, nightOf, tunTxt} from './plan.js';
 import {pickPlace, setPlace, editPlaces, loadFavEta, favRows, openFav} from './saved.js';
 import {startTrip, tripCard, openTrip, cancelTrip} from './trip.js';
 import {dueCommute, fmtMin} from './habit.js';
@@ -192,6 +192,14 @@ function easier(l){
   return best;
 }
 const names = o => o.legs.length ? o.legs.map(l => routeLabel(S.DB.routeList[l.key])).join(L(' 轉 ', ' then ')) : L('行過去', 'Walk');
+// 今晚最遲幾點走：行開 150 米左右先重新計
+let late = null, lateJob = null;
+const lateKey = t => [nightOf(), S.here.lat.toFixed(3), S.here.lng.toFixed(3), t.lat, t.lng].join('|');
+function askLate(t, key){
+  if (lateJob) return;
+  lateJob = lastTonight({lat: S.here.lat, lng: S.here.lng, label: S.here.label, noDoor: true}, t).then(x => { late = {key, x}; }).catch(() => { late = {key, x: null}; })
+    .finally(() => { lateJob = null; if (late?.x?.t) paint(target()); });
+}
 function infoCard(t){
   const rows = [], mt = meetSoon(); let line = '', lateRow = false;
   if (mt) rows.push(`<button class="tool-r" type="button" data-h="meet"><span class="plc-t"><b>${esc(mt.title)}</b><small>${esc(mt.sub)}</small></span>${icon.chev}</button>`);
@@ -200,11 +208,14 @@ function infoCard(t){
     const head = wet < 0 ? L('未來兩個鐘冇雨', 'Dry for the next two hours') : wet === 0 ? L('就快落雨或者落緊，帶遮', 'Rain now or very soon. Take an umbrella') : L(`${hhmm(rain.b[wet].t0)} 後有雨，帶遮`, `Rain after ${hhmm(rain.b[wet].t0)}. Take an umbrella`);
     rows.push(`<div class="info"><div><b>${head}</b><small>${L('你附近每半個鐘雨量，天文台預報', 'Half-hourly rain near you, HKO forecast')}</small></div>
       <div aria-hidden="true"><div class="rainb" style="--n:${rain.b.length}">${rain.b.map(x => `<i class="${x.mm >= .2 ? '' : 'dry'}" style="height:${x.mm >= .2 ? Math.round(12 + 32 * x.mm / top) : 4}px"></i>`).join('')}</div><div class="rl"><span>${hhmm(rain.b[0].t0)}</span><span>${hhmm(rain.b[rain.b.length - 1].t1)}</span></div></div></div>`);
-  } else if (rain?.text) line = `<p class="fc">${L('天文台：', 'HKO: ')}${esc(rain.text)}</p>`;
+  } else if (rain?.wet) line = `<p class="fc">${L(`${rain.wet.zh}過去一個鐘落咗 ${rain.wet.mm} 毫米雨，帶遮`, `${rain.wet.mm} mm of rain in ${rain.wet.en} in the past hour. Take an umbrella`)}</p>`;
+  else if (rain?.text) line = `<p class="fc">${L('天文台：', 'HKO: ')}${esc(rain.text)}</p>`;
   rows.push(morningRow());
   const h = new Date(now() + 288e5).getUTCHours();
-  if (smart && (h >= 17 || h < 3)) {
-    const best = smart.opts.filter(o => o.legs.length && !o.legs.some(l => /^NA?\d/.test(S.DB.routeList[l.key].route))).map(o => ({o, t: latestTonight(o)})).filter(x => x.t > now() && x.t < nightOf() + 2 * 3600e3).sort((a, b) => b.t - a.t)[0];     // 凌晨 2 點後先收嘅係通宵車，唔算「今晚最遲」
+  // 撳入去係「散水時間」返屋企嗰頁，所以淨係返屋企先寫，兩邊用同一個計法
+  if (t.id === 'home' && S.here && (h >= 17 || h < 3)) {
+    const k = lateKey(t), best = late?.key === k && late.x?.t > now() ? late.x : null;
+    if (late?.key !== k) askLate(t, k);
     if (best) { const left = mins(best.t); rows.push(`<button class="info" type="button" data-h="last"><div><b class="${left < 45 ? 'late' : ''}">${left < 45 ? L('就快冇車，要出門喇', 'Last departures soon') : L(`今晚最遲幾點出門去${esc(t.label)}`, `Latest you can leave for ${esc(t.label)}`)}</b><small>${L(`搭 ${esc(names(best.o))}，已預鬆啲`, `By ${esc(names(best.o))}, with some margin`)}</small></div><span class="v">${hhmm(best.t)}</span>${icon.chev}</button>`); lateRow = true; }
   }
   // 上面嗰行撳入去就係散水時間：唔使再多一行

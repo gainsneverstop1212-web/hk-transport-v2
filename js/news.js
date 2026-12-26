@@ -3,6 +3,7 @@ import {S, $, esc, L, hhmm, lineName, icon} from './core.js';
 import {on, goBack, favs} from './ui.js';
 
 let items = null, at = 0, q = '';
+const OVER = /現已(?:全線)?(?:解封|重開|重新開放|恢復|回復)|已(?:經)?(?:恢復正常|回復正常|重新開放)|\b(?:is|are|has|have)(?: now)?(?: been)? (?:re-?opened|resumed|back to normal|returned to normal)/i;
 export function initNews(){
   try { q = sessionStorage.getItem('hkgo:newsQ') || ''; } catch {}
   $('v-news').innerHTML = `<div class="wrap"><button class="lk" type="button" id="newsBack">${icon.back}${L('返回', 'Back')}</button><h1 class="vh">${L('交通消息', 'Traffic news')}</h1>
@@ -59,11 +60,13 @@ function draw(){
   if (!items) return;
   const keys = mine();
   const list = items.filter(x => !q || x.text.toLowerCase().includes(q)).map(x => ({...x, mine: keys.length && hits(x.text, keys)}));
-  list.sort((a, b) => b.mine - a.mine);
+  // 已經解封、恢復嘅消息唔使再避開，排最後
+  for (const x of list) x.over = OVER.test(x.text.split(/\n/)[0]);
+  list.sort((a, b) => a.over - b.over || b.mine - a.mine);
   // 運輸署每則消息嘅「參考日期」都一樣，唔可以當每則消息嘅時間：改為一句資料更新時間
   const upd = `<p class="lbl pad">${L('最後檢查 ', 'Checked ')}${hhmm(at)}${keys.length ? ' · ' + L('同你常用路線有關嘅排先', 'news about your pinned routes first') : ''}</p>`;
-  $('newsL').innerHTML = list.length ? upd + list.map(x => {
+  $('newsL').innerHTML = list.length ? upd + list.map((x, i) => {
     const lines = x.text.split(/\n+/).map(s => s.trim()).filter(Boolean);
-    return `<article class="news${x.mine ? ' mine' : ''}">${x.mine ? `<p class="news-d">${L('同你常用路線有關', 'About your pinned routes')}</p>` : ''}<h3>${esc(lines[0] || '')}</h3>${lines.length > 1 ? `<details><summary aria-label="${esc(L('詳情：', 'Details: ') + (lines[0] || '').slice(0, 40))}">${L('詳情', 'Details')}</summary>${lines.slice(1).map(s => `<p>${esc(s)}</p>`).join('')}</details>` : ''}</article>`;
+    return `${x.over && !list[i - 1]?.over ? `<p class="lbl pad">${L('已經解決', 'Cleared')}</p>` : ''}<article class="news${x.mine ? ' mine' : ''}">${x.mine ? `<p class="news-d">${L('同你常用路線有關', 'About your pinned routes')}</p>` : ''}<h3>${esc(lines[0] || '')}</h3>${lines.length > 1 ? `<details><summary aria-label="${esc(L('詳情：', 'Details: ') + (lines[0] || '').slice(0, 40))}">${L('詳情', 'Details')}</summary>${lines.slice(1).map(s => `<p>${esc(s)}</p>`).join('')}</details>` : ''}</article>`;
   }).join('') : `<p class="hint">${q ? L('冇相關消息', 'No matching news') : L('暫時冇特別交通消息', 'No special traffic news right now')}</p>`;
 }

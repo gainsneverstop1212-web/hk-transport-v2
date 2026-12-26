@@ -413,8 +413,8 @@ export function openRoute(key, focusStop, extraKeys){
   const other = id => { const n = S.DB.stopList[id]?.name; return n ? (S.set.lang === 'en' ? n.zh : (n.en ? n.en.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : '')) : ''; };
   function etaHtml(){
     if (etas == null) return `<span class="none">${L('載入中…', 'Loading…')}</span>`;
-    const l = etas.list.filter(e => mins(e.t) >= 0).slice(0, rail ? 4 : 3);
-    return l.map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}${e.plat ? ' · ' + L(`${esc(e.plat)}號月台`, `Plat ${esc(e.plat)}`) : ''}${e.sched ? `<em>${L('時間表', 'sched.')}</em>` : ''}</small></span>`).join('')
+    const l = etas.list.filter(e => mins(e.t) >= 0).slice(0, 3), one = l.length > 1 && l[0].plat && l.every(e => e.plat === l[0].plat);      // 全部同一個月台：寫一次就夠
+    return l.map(e => `<span class="${e.sched ? 'sched' : ''}"><b>${mins(e.t) <= 0 ? L('即將', 'now') : mins(e.t) >= 60 ? hhmm(e.t) : mins(e.t) + L(' 分', ' min')}</b><small>${hhmm(e.t)}${e.plat && !one ? ' · ' + L(`${esc(e.plat)}號月台`, `Plat ${esc(e.plat)}`) : ''}${e.sched ? `<em>${L('時間表', 'sched.')}</em>` : ''}</small></span>`).join('') + (one ? `<p class="plat">${L(`${esc(l[0].plat)} 號月台`, `Platform ${esc(l[0].plat)}`)}</p>` : '')
       || `<span class="none">${esc(etas.note || (etas.err ? L('暫時攞唔到資料', 'Unavailable') : L('暫無班次', 'No service')))}</span>`;
   }
   // 統一收藏 ID 同格式（同附近頁完全一致，避免同一條港鐵／輕鐵出現兩個重複收藏）

@@ -466,6 +466,7 @@ body.mapmode .where{padding-top:4px}
 .st-etas b,.sh-etas b{font:600 27px/1.1 var(--num)}
 .st-etas .sched b,.sh-etas .sched b{color:var(--mut)}
 .st-etas small,.sh-etas small{font-size:13px;color:var(--mut)}
+.st-etas .plat,.sh-etas .plat{grid-column:1/-1;margin:0;font-size:14px;color:var(--mut)}
 .st-etas small em{display:block;font-style:normal}
 .st-hrs,.sh-hrs{margin:0;font-size:14px;color:var(--mut)}
 .st-hrs.warn,.sh-hrs.warn{color:var(--late)}

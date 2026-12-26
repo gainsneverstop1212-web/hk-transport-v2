@@ -27,21 +27,21 @@ jobs:
           git config --global user.name "hkgo-bot"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git fetch --depth=1 origin punctuality-data; then
-            git worktree add -B punctuality-data data FETCH_HEAD
+            git worktree add -B punctuality-data pdata FETCH_HEAD
           else
-            git worktree add --detach data
-            cd data && git checkout --orphan punctuality-data && git rm -rfq . && cd ..
+            git worktree add --detach pdata
+            cd pdata && git checkout --orphan punctuality-data && git rm -rfq . && cd ..
           fi
       - name: 記錄到站預報（14 分鐘）
-        run: node tools/punctuality/collect.mjs data/raw
+        run: node tools/punctuality/collect.mjs pdata/raw
         env:
           DURATION_SEC: '840'
           INTERVAL_SEC: '30'
       - name: 分析
-        run: node tools/punctuality/analyze.mjs data/raw data/summary.json
+        run: node tools/punctuality/analyze.mjs pdata/raw pdata/summary.json
       - name: 儲存
         run: |
-          cd data
+          cd pdata
           git add -A
           git commit -qm "準時度紀錄 $(date -u +%FT%TZ)" || exit 0
           for i in 1 2 3; do git push -q origin punctuality-data && break; git pull -q --rebase origin punctuality-data; done
